@@ -284,12 +284,17 @@ class _DrawSignatureScreenState extends State<DrawSignatureScreen> {
                 footer: const Row(
                   children: [
                     StatusChip(label: 'Captured', color: AppColors.success),
-                    Spacer(),
-                    Text(
-                      'PNG  ·  transparent background',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.secondaryText,
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'PNG  ·  transparent background',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.end,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.secondaryText,
+                        ),
                       ),
                     ),
                   ],
