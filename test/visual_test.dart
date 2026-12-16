@@ -1,8 +1,12 @@
+import 'package:camera_platform_interface/camera_platform_interface.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:signacheck/main.dart';
 import 'package:signacheck/utils/app_assets.dart';
+
+import 'helpers/fake_camera_platform.dart';
+import 'helpers/test_images.dart';
 
 /// Golden tests double as visual checks: run
 /// `flutter test --update-goldens` to render the screens to PNG and inspect
@@ -95,6 +99,31 @@ void main() {
     await expectLater(
       find.byType(SignaCheckApp),
       matchesGoldenFile('goldens/upload_signature.png'),
+    );
+  });
+
+  testWidgets('Scan signature visual', (WidgetTester tester) async {
+    await pumpAtPhoneSize(tester);
+    CameraPlatform.instance = FakeCameraPlatform(
+      takePictureBytes: buildStrokePhoto(),
+    );
+    await tester.pumpWidget(const SignaCheckApp());
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pumpAndSettle();
+    // The scan tile lives in the second row of the feature grid.
+    await tester.drag(find.byType(ListView).first, const Offset(0, -380));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Scan Signature'));
+    await tester.pump();
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 250)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(SignaCheckApp),
+      matchesGoldenFile('goldens/scan_signature.png'),
     );
   });
 }
