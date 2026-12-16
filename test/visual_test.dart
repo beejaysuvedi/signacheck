@@ -67,4 +67,30 @@ void main() {
       matchesGoldenFile('goldens/dashboard_scrolled.png'),
     );
   });
+
+  testWidgets('Draw signature visual', (WidgetTester tester) async {
+    await pumpAtPhoneSize(tester);
+    await tester.pumpWidget(const SignaCheckApp());
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Draw Signature'));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(SignaCheckApp),
+      matchesGoldenFile('goldens/draw_signature.png'),
+    );
+  });
+
+  testWidgets('Upload signature visual', (WidgetTester tester) async {
+    await pumpAtPhoneSize(tester);
+    await tester.pumpWidget(const SignaCheckApp());
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Upload Signature'));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(SignaCheckApp),
+      matchesGoldenFile('goldens/upload_signature.png'),
+    );
+  });
 }
