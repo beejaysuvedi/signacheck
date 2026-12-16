@@ -14,13 +14,16 @@ import '../widgets/buttons.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/surface_card.dart';
 
-/// Isolate entry point for the comparison.
+/// Compares [bytesA] with [bytesB] in a background isolate.
 ///
-/// Must stay top-level: a closure created inside the State would capture
-/// `this`, and the State graph holds unsendable objects (the lesson from
-/// the camera screen's isolate).
-ComparisonResult _compareInIsolate(Uint8List bytesA, Uint8List bytesB) =>
-    SignatureComparison.compare(bytesA, bytesB);
+/// The [Isolate.run] closure must be built at the top level: a closure
+/// created inside a State method shares the State's context, which is
+/// unsendable across isolates (the same lesson the camera screen learned).
+Future<ComparisonResult> compareInBackground(
+  Uint8List bytesA,
+  Uint8List bytesB,
+) =>
+    Isolate.run(() => SignatureComparison.compare(bytesA, bytesB));
 
 /// Comparison screen: two signature slots (A and B) seeded from
 /// [SignatureSession], a replace sheet for recapturing either slot, and the
@@ -229,8 +232,9 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     });
 
     try {
-      final ComparisonResult result = await Isolate.run(
-        () => _compareInIsolate(bytesA, bytesB),
+      final ComparisonResult result = await compareInBackground(
+        bytesA,
+        bytesB,
       );
       if (!mounted) return;
       await Navigator.of(context).pushNamed(
