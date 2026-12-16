@@ -105,10 +105,19 @@ void main() {
     expect(find.text('Shape difference'), findsOneWidget);
     expect(find.text('Size difference'), findsOneWidget);
     expect(find.text('Position difference'), findsOneWidget);
-    expect(find.text('Signatures compared'), findsOneWidget);
-    expect(find.text('What this means'), findsOneWidget);
     // The non-authenticity disclaimer is always present.
     expect(find.text('Similarity is not proof'), findsOneWidget);
+
+    // The originals, explanation and actions sit below the fold.
+    await tester.drag(find.byType(ListView).first, const Offset(0, -320));
+    await tester.pumpAndSettle();
+    expect(find.text('Signatures compared'), findsOneWidget);
+    expect(find.text('A · Drawn'), findsOneWidget);
+    expect(find.text('B · Uploaded'), findsOneWidget);
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -340));
+    await tester.pumpAndSettle();
+    expect(find.text('What this means'), findsOneWidget);
 
     // Compare again pops back to the comparison screen with both slots.
     await tester.tap(find.widgetWithText(FilledButton, 'Compare again'));
