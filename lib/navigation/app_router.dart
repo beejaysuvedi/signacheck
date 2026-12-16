@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../screens/camera_signature_screen.dart';
 import '../screens/coming_soon_screen.dart';
 import '../screens/draw_signature_screen.dart';
 import '../screens/home_screen.dart';
@@ -13,6 +14,7 @@ abstract class AppRoutes {
   static const String shell = '/shell';
   static const String drawSignature = '/draw';
   static const String uploadSignature = '/upload';
+  static const String scanSignature = '/scan';
   static const String comparison = '/comparison';
   static const String results = '/results';
   static const String history = '/history';
@@ -34,6 +36,8 @@ abstract class AppRouter {
         return slideRoute(const DrawSignatureScreen(), settings: settings);
       case AppRoutes.uploadSignature:
         return slideRoute(const UploadSignatureScreen(), settings: settings);
+      case AppRoutes.scanSignature:
+        return slideRoute(const CameraSignatureScreen(), settings: settings);
       case AppRoutes.history:
       case AppRoutes.reports:
       case AppRoutes.profile:
