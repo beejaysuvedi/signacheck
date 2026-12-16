@@ -3,7 +3,8 @@ import 'dart:typed_data';
 /// Where a signature image came from.
 enum SignatureSource {
   drawn('Drawn'),
-  uploaded('Uploaded');
+  uploaded('Uploaded'),
+  scanned('Scanned');
 
   const SignatureSource(this.label);
 
@@ -13,8 +14,9 @@ enum SignatureSource {
 /// One captured signature image held in memory, ready for the
 /// comparison flow (Phase 5).
 ///
-/// [bytes] is a PNG for drawn signatures (transparent background) and the
-/// original file bytes for uploaded ones.
+/// [bytes] is a PNG for drawn signatures (transparent background), the
+/// original file bytes for uploaded ones, and an enhanced PNG (white
+/// background, dark strokes) for camera scans.
 class CapturedSignature {
   const CapturedSignature({
     required this.bytes,
