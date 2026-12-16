@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../models/comparison_arguments.dart';
 import '../screens/camera_signature_screen.dart';
 import '../screens/coming_soon_screen.dart';
+import '../screens/comparison_results_screen.dart';
+import '../screens/comparison_screen.dart';
 import '../screens/draw_signature_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/splash_screen.dart';
@@ -38,12 +41,23 @@ abstract class AppRouter {
         return slideRoute(const UploadSignatureScreen(), settings: settings);
       case AppRoutes.scanSignature:
         return slideRoute(const CameraSignatureScreen(), settings: settings);
+      case AppRoutes.comparison:
+        return slideRoute(const ComparisonScreen(), settings: settings);
+      case AppRoutes.results:
+        final Object? arguments = settings.arguments;
+        if (arguments is ComparisonArguments) {
+          return slideRoute(
+            ComparisonResultsScreen(arguments: arguments),
+            settings: settings,
+          );
+        }
+        // No payload (deep link or restored state): reopen the comparison
+        // screen instead of crashing.
+        return slideRoute(const ComparisonScreen(), settings: settings);
       case AppRoutes.history:
       case AppRoutes.reports:
       case AppRoutes.profile:
-      case AppRoutes.comparison:
-      case AppRoutes.results:
-        // Phase 5-6 replace these with the real screens.
+        // Phase 6 replaces these with the real screens.
         return slideRoute(
           ComingSoonScreen(title: _titleFor(settings.name)),
           settings: settings,
@@ -55,10 +69,6 @@ abstract class AppRouter {
 
   static String _titleFor(String? route) {
     switch (route) {
-      case AppRoutes.comparison:
-        return 'Compare Signatures';
-      case AppRoutes.results:
-        return 'Comparison Results';
       case AppRoutes.history:
         return 'History';
       case AppRoutes.reports:
