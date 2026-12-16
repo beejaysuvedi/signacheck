@@ -8,8 +8,14 @@ import 'package:signacheck/services/signature_session.dart';
 /// Phase 4 flow tests: draw + upload screens.
 void main() {
   Future<void> pumpToDashboard(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+    // The feature tiles sit below the fold on a 390x844 screen.
+    await tester.drag(find.byType(ListView).first, const Offset(0, -220));
     await tester.pumpAndSettle();
   }
 
@@ -86,7 +92,7 @@ void main() {
     expect(SignatureSession.uploaded, isNull);
 
     // Load the bundled demo image (real async asset read).
-    await tester.tap(find.widgetWithText(FilledButton, 'Use demo signature'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Use demo signature'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 500)),
     );
@@ -112,7 +118,7 @@ void main() {
     // Select again, then remove: preview and session are cleared.
     await tester.tap(find.text('Upload Signature'));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Use demo signature'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Use demo signature'));
     await tester.runAsync(
       () => Future<void>.delayed(const Duration(milliseconds: 500)),
     );
