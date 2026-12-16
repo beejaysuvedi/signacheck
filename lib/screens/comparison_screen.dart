@@ -1,0 +1,494 @@
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+
+import '../models/captured_signature.dart';
+import '../models/comparison_arguments.dart';
+import '../navigation/app_router.dart';
+import '../services/signature_comparison.dart';
+import '../services/signature_session.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_spacing.dart';
+import '../widgets/buttons.dart';
+import '../widgets/status_chip.dart';
+import '../widgets/surface_card.dart';
+
+/// Isolate entry point for the comparison.
+///
+/// Must stay top-level: a closure created inside the State would capture
+/// `this`, and the State graph holds unsendable objects (the lesson from
+/// the camera screen's isolate).
+ComparisonResult _compareInIsolate(Uint8List bytesA, Uint8List bytesB) =>
+    SignatureComparison.compare(bytesA, bytesB);
+
+/// Comparison screen: two signature slots (A and B) seeded from
+/// [SignatureSession], a replace sheet for recapturing either slot, and the
+/// main "Compare Signatures" action that runs the engine in a background
+/// isolate before pushing the results route.
+class ComparisonScreen extends StatefulWidget {
+  const ComparisonScreen({super.key});
+
+  @override
+  State<ComparisonScreen> createState() => _ComparisonScreenState();
+}
+
+class _ComparisonScreenState extends State<ComparisonScreen> {
+  CapturedSignature? _slotA;
+  CapturedSignature? _slotB;
+
+  /// Which slot the open replace flow is for (`0` = A, `1` = B, `-1` = none).
+  int _replaceTarget = -1;
+
+  bool _comparing = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFromSession();
+  }
+
+  /// Seeds the slots with the captures already in the session, in the
+  /// order drawn → uploaded → scanned.
+  void _loadFromSession() {
+    final List<CapturedSignature> captures = <CapturedSignature>[
+      if (SignatureSession.drawn != null) SignatureSession.drawn!,
+      if (SignatureSession.uploaded != null) SignatureSession.uploaded!,
+      if (SignatureSession.scanned != null) SignatureSession.scanned!,
+    ];
+    _slotA = captures.isNotEmpty ? captures[0] : null;
+    _slotB = captures.length > 1 ? captures[1] : null;
+  }
+
+  CapturedSignature? _slot(int index) => index == 0 ? _slotA : _slotB;
+
+  /// A comparison needs two captures from different sources — comparing a
+  /// signature with itself would always say "identical".
+  bool get _canCompare =>
+      _slotA != null && _slotB != null && _slotA!.source != _slotB!.source;
+
+  // -------------------------------------------------------------------------
+  // Replace / remove flows
+  // -------------------------------------------------------------------------
+
+  Future<void> _openReplaceSheet(int slot) async {
+    final CapturedSignature? current = _slot(slot);
+    final CapturedSignature? other = _slot(1 - slot);
+    final SignatureSource? blocked = other?.source;
+
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(AppRadius.xl),
+        ),
+      ),
+      builder: (BuildContext sheetContext) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 18, 20, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  slot == 0 ? 'Replace signature A' : 'Replace signature B',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryText,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Choose how to capture the signature.',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                // The other slot already owns a source — offering it again
+                // would put the same signature in both slots.
+                if (blocked != SignatureSource.drawn)
+                  _SheetOption(
+                    icon: Icons.draw_rounded,
+                    label: 'Draw signature',
+                    onTap: () => _startReplace(
+                      slot,
+                      SignatureSource.drawn,
+                      AppRoutes.drawSignature,
+                    ),
+                  ),
+                if (blocked != SignatureSource.uploaded)
+                  _SheetOption(
+                    icon: Icons.upload_file_rounded,
+                    label: 'Upload signature',
+                    onTap: () => _startReplace(
+                      slot,
+                      SignatureSource.uploaded,
+                      AppRoutes.uploadSignature,
+                    ),
+                  ),
+                if (blocked != SignatureSource.scanned)
+                  _SheetOption(
+                    icon: Icons.document_scanner_outlined,
+                    label: 'Scan with camera',
+                    onTap: () => _startReplace(
+                      slot,
+                      SignatureSource.scanned,
+                      AppRoutes.scanSignature,
+                    ),
+                  ),
+                if (current != null) ...[
+                  const Divider(height: 28),
+                  _SheetOption(
+                    icon: Icons.delete_outline_rounded,
+                    label: 'Remove signature',
+                    color: AppColors.error,
+                    onTap: () => _removeSlot(slot),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _startReplace(
+    int slot,
+    SignatureSource source,
+    String route,
+  ) async {
+    Navigator.of(context).pop(); // close the sheet
+    _replaceTarget = slot;
+    await Navigator.of(context).pushNamed(route);
+    if (!mounted) return;
+
+    final CapturedSignature? captured = switch (source) {
+      SignatureSource.drawn => SignatureSession.drawn,
+      SignatureSource.uploaded => SignatureSession.uploaded,
+      SignatureSource.scanned => SignatureSession.scanned,
+    };
+    final int target = _replaceTarget;
+    _replaceTarget = -1;
+    if (captured == null || target < 0) return;
+
+    final CapturedSignature? other = _slot(1 - target);
+    if (other != null && other.source == captured.source) return;
+
+    setState(() {
+      if (target == 0) {
+        _slotA = captured;
+      } else {
+        _slotB = captured;
+      }
+    });
+  }
+
+  void _removeSlot(int slot) {
+    Navigator.of(context).pop(); // close the sheet
+    final SignatureSource? source = _slot(slot)?.source;
+    switch (source) {
+      case SignatureSource.drawn:
+        SignatureSession.drawn = null;
+      case SignatureSource.uploaded:
+        SignatureSession.uploaded = null;
+      case SignatureSource.scanned:
+        SignatureSession.scanned = null;
+      case null:
+        break;
+    }
+    setState(() {
+      if (slot == 0) {
+        _slotA = null;
+      } else {
+        _slotB = null;
+      }
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Compare
+  // -------------------------------------------------------------------------
+
+  Future<void> _compare() async {
+    final CapturedSignature? a = _slotA;
+    final CapturedSignature? b = _slotB;
+    if (!_canCompare || _comparing || a == null || b == null) return;
+
+    final Uint8List bytesA = a.bytes;
+    final Uint8List bytesB = b.bytes;
+    setState(() {
+      _comparing = true;
+      _error = null;
+    });
+
+    try {
+      final ComparisonResult result = await Isolate.run(
+        () => _compareInIsolate(bytesA, bytesB),
+      );
+      if (!mounted) return;
+      await Navigator.of(context).pushNamed(
+        AppRoutes.results,
+        arguments: ComparisonArguments(
+          result: result,
+          signatureA: a,
+          signatureB: b,
+        ),
+      );
+    } on ComparisonException catch (error) {
+      if (mounted) setState(() => _error = error.message);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _error =
+              'Something went wrong while comparing. Please try again.';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _comparing = false);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Compare Signatures')),
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.page,
+            AppSpacing.sm,
+            AppSpacing.page,
+            AppSpacing.xl,
+          ),
+          children: [
+            const Text(
+              'Pick two signatures to compare. They are processed only on '
+              'this device.',
+              style: TextStyle(
+                fontSize: 14.5,
+                height: 1.55,
+                color: AppColors.secondaryText,
+              ),
+            ),
+            const SizedBox(height: 14),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: _SlotCard(
+                    index: 0,
+                    signature: _slotA,
+                    onReplace: () => _openReplaceSheet(0),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _SlotCard(
+                    index: 1,
+                    signature: _slotB,
+                    onReplace: () => _openReplaceSheet(1),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (!_canCompare)
+              const InfoBanner(
+                icon: Icons.info_outline_rounded,
+                title: 'Two signatures needed',
+                message:
+                    'Add a different signature to each slot — for example '
+                    'draw one and upload another.',
+              ),
+            if (_error != null) ...[
+              const SizedBox(height: 10),
+              InfoBanner(
+                icon: Icons.error_outline_rounded,
+                title: 'Comparison failed',
+                message: _error,
+                color: AppColors.error,
+                background: AppColors.errorSoft,
+              ),
+            ],
+            const SizedBox(height: 16),
+            PrimaryButton(
+              label: 'Compare Signatures',
+              icon: Icons.compare_arrows_rounded,
+              loading: _comparing,
+              onPressed: _canCompare && !_comparing ? _compare : null,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Slot card
+// ---------------------------------------------------------------------------
+
+class _SlotCard extends StatelessWidget {
+  const _SlotCard({
+    required this.index,
+    required this.signature,
+    required this.onReplace,
+  });
+
+  final int index;
+  final CapturedSignature? signature;
+  final VoidCallback onReplace;
+
+  static Color _sourceColor(SignatureSource source) => switch (source) {
+    SignatureSource.drawn => AppColors.primaryBlue,
+    SignatureSource.uploaded => AppColors.accentCyan,
+    SignatureSource.scanned => AppColors.success,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final CapturedSignature? captured = signature;
+
+    return SurfaceCard(
+      padding: const EdgeInsets.all(10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  index == 0 ? 'Signature A' : 'Signature B',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.primaryText,
+                  ),
+                ),
+              ),
+              if (captured != null) ...[
+                const SizedBox(width: 6),
+                StatusChip(
+                  label: captured.source.label,
+                  color: _sourceColor(captured.source),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: 104,
+            decoration: BoxDecoration(
+              color: AppColors.background,
+              borderRadius: BorderRadius.circular(AppRadius.sm),
+              border: Border.all(color: AppColors.divider),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: captured == null
+                ? const Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.add_photo_alternate_outlined,
+                        size: 28,
+                        color: AppColors.secondaryText,
+                      ),
+                      SizedBox(height: 6),
+                      Text(
+                        'Empty',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.secondaryText,
+                        ),
+                      ),
+                    ],
+                  )
+                : Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Image.memory(
+                      captured.bytes,
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.broken_image_outlined,
+                        size: 26,
+                        color: AppColors.secondaryText,
+                      ),
+                    ),
+                  ),
+          ),
+          const SizedBox(height: 8),
+          SecondaryButton(
+            label: captured == null ? 'Add' : 'Replace',
+            onPressed: onReplace,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Bottom-sheet option
+// ---------------------------------------------------------------------------
+
+class _SheetOption extends StatelessWidget {
+  const _SheetOption({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.color = AppColors.primaryBlue,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(AppRadius.md),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        child: Row(
+          children: [
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(AppRadius.sm),
+              ),
+              child: Icon(icon, size: 19, color: color),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: color == AppColors.error
+                      ? AppColors.error
+                      : AppColors.primaryText,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
