@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:signacheck/main.dart';
+import 'package:signacheck/models/captured_signature.dart';
+import 'package:signacheck/services/signature_session.dart';
 import 'package:signacheck/utils/app_assets.dart';
 
 import 'helpers/fake_camera_platform.dart';
@@ -124,6 +126,83 @@ void main() {
     await expectLater(
       find.byType(SignaCheckApp),
       matchesGoldenFile('goldens/scan_signature.png'),
+    );
+  });
+
+  /// Two signature captures in the session so the comparison slots render.
+  void fillSession() {
+    SignatureSession.reset();
+    SignatureSession.drawn = CapturedSignature(
+      bytes: buildSignatureCurve(),
+      source: SignatureSource.drawn,
+      capturedAt: DateTime.now(),
+    );
+    SignatureSession.uploaded = CapturedSignature(
+      bytes: buildSignatureCurve(amplitude: 24, phase: 0.4),
+      source: SignatureSource.uploaded,
+      capturedAt: DateTime.now(),
+    );
+  }
+
+  Future<void> openComparison(WidgetTester tester) async {
+    await tester.drag(find.byType(ListView).first, const Offset(0, -220));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Start Comparison'));
+    await tester.pumpAndSettle();
+    // Let the slot previews decode their images.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 350)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Comparison screen visual', (WidgetTester tester) async {
+    fillSession();
+    await pumpAtPhoneSize(tester);
+    await tester.pumpWidget(const SignaCheckApp());
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pumpAndSettle();
+    await openComparison(tester);
+    expect(find.text('Signature A'), findsOneWidget);
+    expect(find.text('Signature B'), findsOneWidget);
+    await expectLater(
+      find.byType(SignaCheckApp),
+      matchesGoldenFile('goldens/comparison.png'),
+    );
+  });
+
+  testWidgets('Comparison results visual', (WidgetTester tester) async {
+    fillSession();
+    await pumpAtPhoneSize(tester);
+    await tester.pumpWidget(const SignaCheckApp());
+    await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pumpAndSettle();
+    await openComparison(tester);
+
+    // The comparison runs in a real isolate.
+    await tester.tap(find.widgetWithText(FilledButton, 'Compare Signatures'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    // Let the overlay and original previews decode.
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 400)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Comparison Results'), findsOneWidget);
+    expect(find.text('Visual similarity'), findsOneWidget);
+    await expectLater(
+      find.byType(SignaCheckApp),
+      matchesGoldenFile('goldens/comparison_results.png'),
     );
   });
 }
