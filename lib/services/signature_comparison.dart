@@ -338,13 +338,13 @@ abstract class SignatureComparison {
             );
       final int rotatedW = angle == 0
           ? workB.width
-          : (workB.width * math.abs(math.cos(angle * math.pi / 180)) +
-                    workB.height * math.abs(math.sin(angle * math.pi / 180)))
+          : (workB.width * math.cos(angle * math.pi / 180).abs() +
+                    workB.height * math.sin(angle * math.pi / 180).abs())
                 .ceil();
       final int rotatedH = angle == 0
           ? workB.height
-          : (workB.width * math.abs(math.sin(angle * math.pi / 180)) +
-                    workB.height * math.abs(math.cos(angle * math.pi / 180)))
+          : (workB.width * math.sin(angle * math.pi / 180).abs() +
+                    workB.height * math.cos(angle * math.pi / 180).abs())
                 .ceil();
       final _Canvas? fitB = _fitToCanvas(rotated, rotatedW, rotatedH);
       if (fitB == null) continue;
