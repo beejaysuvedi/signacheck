@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../screens/coming_soon_screen.dart';
+import '../screens/draw_signature_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/splash_screen.dart';
+import '../screens/upload_signature_screen.dart';
 import 'app_shell.dart';
 
 /// All named routes of the application.
@@ -28,14 +30,16 @@ abstract class AppRouter {
         return fadeRoute(const SplashScreen(), settings: settings);
       case AppRoutes.shell:
         return fadeRoute(const AppShell(), settings: settings);
+      case AppRoutes.drawSignature:
+        return slideRoute(const DrawSignatureScreen(), settings: settings);
+      case AppRoutes.uploadSignature:
+        return slideRoute(const UploadSignatureScreen(), settings: settings);
       case AppRoutes.history:
       case AppRoutes.reports:
       case AppRoutes.profile:
-      case AppRoutes.drawSignature:
-      case AppRoutes.uploadSignature:
       case AppRoutes.comparison:
       case AppRoutes.results:
-        // Phase 4-6 replace these with the real screens.
+        // Phase 5-6 replace these with the real screens.
         return slideRoute(
           ComingSoonScreen(title: _titleFor(settings.name)),
           settings: settings,
@@ -47,10 +51,6 @@ abstract class AppRouter {
 
   static String _titleFor(String? route) {
     switch (route) {
-      case AppRoutes.drawSignature:
-        return 'Draw Signature';
-      case AppRoutes.uploadSignature:
-        return 'Upload Signature';
       case AppRoutes.comparison:
         return 'Compare Signatures';
       case AppRoutes.results:
