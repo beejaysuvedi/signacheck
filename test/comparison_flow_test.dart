@@ -1,0 +1,175 @@
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:signacheck/main.dart';
+import 'package:signacheck/models/captured_signature.dart';
+import 'package:signacheck/services/signature_session.dart';
+
+import 'helpers/test_images.dart';
+
+/// Phase 5 flow tests: comparison screen, replace sheet and results.
+void main() {
+  Future<void> pumpToDashboard(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844) * 3;
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(const SignaCheckApp());
+    await tester.pump(const Duration(milliseconds: 2700));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).first, const Offset(0, -220));
+    await tester.pumpAndSettle();
+  }
+
+  CapturedSignature capture(Uint8List bytes, SignatureSource source) =>
+      CapturedSignature(
+        bytes: bytes,
+        source: source,
+        capturedAt: DateTime.now(),
+      );
+
+  void fillSession() {
+    SignatureSession.reset();
+    SignatureSession.drawn = capture(buildSignatureCurve(), SignatureSource.drawn);
+    SignatureSession.uploaded = capture(
+      buildSignatureCurve(amplitude: 24, phase: 0.4),
+      SignatureSource.uploaded,
+    );
+  }
+
+  testWidgets('Empty session: validation banner and disabled compare',
+      (WidgetTester tester) async {
+    SignatureSession.reset();
+    await pumpToDashboard(tester);
+
+    await tester.tap(find.text('Start Comparison'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Compare Signatures'), findsWidgets);
+    expect(find.text('Signature A'), findsOneWidget);
+    expect(find.text('Signature B'), findsOneWidget);
+    expect(find.text('Empty'), findsNWidgets(2));
+    expect(find.text('Two signatures needed'), findsOneWidget);
+
+    final FilledButton compareButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Compare Signatures'),
+    );
+    expect(compareButton.onPressed, isNull);
+
+    // The Add action opens the replace sheet with every method available.
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Add').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Replace signature A'), findsOneWidget);
+    expect(find.text('Draw signature'), findsOneWidget);
+    expect(find.text('Upload signature'), findsOneWidget);
+    expect(find.text('Scan with camera'), findsOneWidget);
+    expect(find.text('Remove signature'), findsNothing);
+
+    // Dismissing the sheet leaves the slots untouched.
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Empty'), findsNWidgets(2));
+  });
+
+  testWidgets('Compare flow: slots from session, results, compare again',
+      (WidgetTester tester) async {
+    fillSession();
+    await pumpToDashboard(tester);
+
+    await tester.tap(find.text('Start Comparison'));
+    await tester.pumpAndSettle();
+
+    // Both slots are seeded from the session.
+    expect(find.text('Drawn'), findsOneWidget);
+    expect(find.text('Uploaded'), findsOneWidget);
+    expect(find.text('Two signatures needed'), findsNothing);
+
+    final FilledButton compareButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Compare Signatures'),
+    );
+    expect(compareButton.onPressed, isNotNull);
+
+    // The comparison runs in a real isolate — needs real async time.
+    await tester.tap(find.widgetWithText(FilledButton, 'Compare Signatures'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 600)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Comparison Results'), findsOneWidget);
+    expect(find.text('Visual similarity'), findsOneWidget);
+    expect(find.textContaining('%'), findsWidgets);
+    expect(find.text('Where they differ'), findsOneWidget);
+    expect(find.text('Difference metrics'), findsOneWidget);
+    expect(find.text('Shape difference'), findsOneWidget);
+    expect(find.text('Size difference'), findsOneWidget);
+    expect(find.text('Position difference'), findsOneWidget);
+    expect(find.text('Signatures compared'), findsOneWidget);
+    expect(find.text('What this means'), findsOneWidget);
+    // The non-authenticity disclaimer is always present.
+    expect(find.text('Similarity is not proof'), findsOneWidget);
+
+    // Compare again pops back to the comparison screen with both slots.
+    await tester.tap(find.widgetWithText(FilledButton, 'Compare again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Comparison Results'), findsNothing);
+    expect(find.text('Signature A'), findsOneWidget);
+    expect(find.text('Signature B'), findsOneWidget);
+    expect(find.text('Drawn'), findsOneWidget);
+    expect(find.text('Uploaded'), findsOneWidget);
+  });
+
+  testWidgets('Replace sheet blocks the other slot\'s source',
+      (WidgetTester tester) async {
+    fillSession();
+    await pumpToDashboard(tester);
+
+    await tester.tap(find.text('Start Comparison'));
+    await tester.pumpAndSettle();
+
+    // Slot A (Drawn): Upload belongs to slot B, so it is not offered.
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Replace').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Replace signature A'), findsOneWidget);
+    expect(find.text('Draw signature'), findsOneWidget);
+    expect(find.text('Scan with camera'), findsOneWidget);
+    expect(find.text('Upload signature'), findsNothing);
+    expect(find.text('Remove signature'), findsOneWidget);
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+
+    // Slot B (Uploaded): Draw belongs to slot A, so it is not offered.
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Replace').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Replace signature B'), findsOneWidget);
+    expect(find.text('Upload signature'), findsOneWidget);
+    expect(find.text('Scan with camera'), findsOneWidget);
+    expect(find.text('Draw signature'), findsNothing);
+    expect(find.text('Remove signature'), findsOneWidget);
+  });
+
+  testWidgets('Remove clears the slot, the banner returns and compare '
+      'disables', (WidgetTester tester) async {
+    fillSession();
+    await pumpToDashboard(tester);
+
+    await tester.tap(find.text('Start Comparison'));
+    await tester.pumpAndSettle();
+    expect(find.text('Drawn'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Replace').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(InkWell, 'Remove signature'));
+    await tester.pumpAndSettle();
+
+    expect(SignatureSession.drawn, isNull);
+    expect(find.text('Empty'), findsOneWidget);
+    expect(find.text('Two signatures needed'), findsOneWidget);
+    final FilledButton compareButton = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, 'Compare Signatures'),
+    );
+    expect(compareButton.onPressed, isNull);
+  });
+}
