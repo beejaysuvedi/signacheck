@@ -73,6 +73,8 @@ void main() {
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 3200));
     await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).first, const Offset(0, -220));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Draw Signature'));
     await tester.pumpAndSettle();
     await expectLater(
@@ -85,6 +87,8 @@ void main() {
     await pumpAtPhoneSize(tester);
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 3200));
+    await tester.pumpAndSettle();
+    await tester.drag(find.byType(ListView).first, const Offset(0, -220));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Upload Signature'));
     await tester.pumpAndSettle();
