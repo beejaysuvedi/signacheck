@@ -246,12 +246,17 @@ class _UploadSignatureScreenState extends State<UploadSignatureScreen> {
           footer: Row(
             children: [
               const StatusChip(label: 'Ready', color: AppColors.success),
-              const Spacer(),
-              Text(
-                _sourceLabel ?? 'Image',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  color: AppColors.secondaryText,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _sourceLabel ?? 'Image',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.secondaryText,
+                  ),
                 ),
               ),
             ],
