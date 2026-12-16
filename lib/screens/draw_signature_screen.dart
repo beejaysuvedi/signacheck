@@ -95,7 +95,7 @@ class _DrawSignatureScreenState extends State<DrawSignatureScreen> {
               as RenderRepaintBoundary;
       final double ratio = MediaQuery.devicePixelRatioOf(context);
       final ui.Image image = await boundary.toImage(pixelRatio: ratio);
-      final ui.ImageByteData? data =
+      final ByteData? data =
           await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
 
@@ -103,10 +103,7 @@ class _DrawSignatureScreenState extends State<DrawSignatureScreen> {
         throw StateError('PNG encoding failed');
       }
 
-      final Uint8List bytes = data.buffer.asUint8List(
-        data.offsetInBytes,
-        data.lengthInBytes,
-      );
+      final Uint8List bytes = data.buffer.asUint8List();
       if (!mounted) return;
 
       setState(() {
@@ -338,6 +335,8 @@ class _StrokePainter extends CustomPainter {
   }
 
   void _paintStroke(Canvas canvas, List<Offset> points, Paint paint) {
+    paint.style = PaintingStyle.stroke;
+
     if (points.length == 1) {
       // A lone tap still leaves a dot.
       canvas.drawCircle(
