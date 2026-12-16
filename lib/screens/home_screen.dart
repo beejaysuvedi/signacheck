@@ -72,6 +72,9 @@ class HomeScreen extends StatelessWidget {
             onUpload: () => Navigator.of(context).pushNamed(
               AppRoutes.uploadSignature,
             ),
+            onScan: () => Navigator.of(context).pushNamed(
+              AppRoutes.scanSignature,
+            ),
             onCompare: () => Navigator.of(context).pushNamed(
               AppRoutes.comparison,
             ),
@@ -392,42 +395,61 @@ class _FeatureGrid extends StatelessWidget {
   const _FeatureGrid({
     required this.onDraw,
     required this.onUpload,
+    required this.onScan,
     required this.onCompare,
   });
 
   final VoidCallback onDraw;
   final VoidCallback onUpload;
+  final VoidCallback onScan;
   final VoidCallback onCompare;
 
   @override
   Widget build(BuildContext context) {
-    return Row(
+    return Column(
       children: [
-        Expanded(
-          child: _FeatureTile(
-            icon: Icons.draw_rounded,
-            label: 'Draw Signature',
-            hint: 'Write with your finger',
-            onTap: onDraw,
-          ),
+        Row(
+          children: [
+            Expanded(
+              child: _FeatureTile(
+                icon: Icons.draw_rounded,
+                label: 'Draw Signature',
+                hint: 'Write with your finger',
+                onTap: onDraw,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _FeatureTile(
+                icon: Icons.upload_file_rounded,
+                label: 'Upload Signature',
+                hint: 'Use an image file',
+                onTap: onUpload,
+              ),
+            ),
+          ],
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _FeatureTile(
-            icon: Icons.upload_file_rounded,
-            label: 'Upload Signature',
-            hint: 'Use an image file',
-            onTap: onUpload,
-          ),
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: _FeatureTile(
-            icon: Icons.compare_arrows_rounded,
-            label: 'Compare',
-            hint: 'See the similarity',
-            onTap: onCompare,
-          ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: _FeatureTile(
+                icon: Icons.document_scanner_outlined,
+                label: 'Scan Signature',
+                hint: 'Capture with the camera',
+                onTap: onScan,
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _FeatureTile(
+                icon: Icons.compare_arrows_rounded,
+                label: 'Compare',
+                hint: 'See the similarity',
+                onTap: onCompare,
+              ),
+            ),
+          ],
         ),
       ],
     );
