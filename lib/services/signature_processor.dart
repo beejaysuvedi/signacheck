@@ -31,8 +31,9 @@ class SignatureQuad {
   /// The whole photo, no crop.
   const SignatureQuad.full()
       : topLeft = const QuadPoint(0, 0),
-        topRight = const QuadPoint(1, 0),  
-
+        topRight = const QuadPoint(1, 0),
+        bottomRight = const QuadPoint(1, 1),
+        bottomLeft = const QuadPoint(0, 1);
   final QuadPoint topLeft;
   final QuadPoint topRight;
   final QuadPoint bottomRight;
