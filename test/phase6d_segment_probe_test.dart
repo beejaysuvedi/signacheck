@@ -40,7 +40,8 @@ void main() {
       int darkCount = 0;
       int i = 0;
       for (final img.Pixel p in image) {
-        final int lum = (p.r * 77 + p.g * 150 + p.b * 29) >> 8;
+        final int lum =
+            ((p.r.toInt() * 77 + p.g.toInt() * 150 + p.b.toInt() * 29) ~/ 256);
         if (lum < 140) {
           dark[i] = 1;
           darkCount++;
