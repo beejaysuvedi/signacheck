@@ -120,16 +120,20 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
 
     try {
       final XFile file = await controller.takePicture();
-      final Uint8List bytes = await file.readAsBytes();
-      if (bytes.isEmpty) {
+      final Uint8List raw = await file.readAsBytes();
+      if (raw.isEmpty) {
         throw const FormatException('empty capture');
       }
-      final ({int width, int height}) dims = await _measurePhoto(bytes);
+      // One isolate round-trip: bake EXIF orientation and measure, so the
+      // editor, the crop quad and the processor all see the same upright
+      // photo.
+      final ({Uint8List bytes, int width, int height}) prepared =
+          await _prepareCapture(raw);
       if (!mounted) return;
       setState(() {
-        _photo = bytes;
-        _photoW = dims.width;
-        _photoH = dims.height;
+        _photo = prepared.bytes;
+        _photoW = prepared.width;
+        _photoH = prepared.height;
         _quad = const SignatureQuad.full();
         _processed = null;
         _stage = _Stage.editing;
@@ -1063,8 +1067,15 @@ class _QuadPainter extends CustomPainter {
 // futures) cannot be sent across an isolate port.
 // ---------------------------------------------------------------------------
 
-Future<({int width, int height})> _measurePhoto(Uint8List bytes) =>
-    Isolate.run(() => SignatureProcessor.dimensions(bytes));
+/// Bakes EXIF orientation (when present) and measures the upright size
+/// in a single isolate round-trip.
+Future<({Uint8List bytes, int width, int height})> _prepareCapture(
+  Uint8List bytes,
+) => Isolate.run(() {
+  final Uint8List baked = SignatureProcessor.transform(bytes);
+  final ({int width, int height}) dims = SignatureProcessor.dimensions(baked);
+  return (bytes: baked, width: dims.width, height: dims.height);
+});
 
 Future<Uint8List> _transformPhoto(
   Uint8List bytes, {
