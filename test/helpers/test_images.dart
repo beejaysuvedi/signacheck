@@ -79,7 +79,14 @@ Uint8List buildSignatureCurve({
   bool mirrored = false,
   bool transparent = false,
 }) {
-  final img.Image image = img.Image(width: width, height: height);
+  // Four channels are mandatory: `img.Image()` defaults to RGB and would
+  // silently drop the alpha channel, turning a transparent background
+  // into opaque black.
+  final img.Image image = img.Image(
+    width: width,
+    height: height,
+    numChannels: 4,
+  );
   _fillBackground(image, transparent: transparent);
 
   final double midY = height / 2;
@@ -113,7 +120,11 @@ Uint8List buildLoopSignature({
   int height = 140,
   bool transparent = false,
 }) {
-  final img.Image image = img.Image(width: width, height: height);
+  final img.Image image = img.Image(
+    width: width,
+    height: height,
+    numChannels: 4,
+  );
   _fillBackground(image, transparent: transparent);
 
   final double cx = width * 0.35;
@@ -168,7 +179,14 @@ Uint8List rotateImage(Uint8List bytes, double degrees) {
       final int ix = sx.floor();
       final int iy = sy.floor();
       if (ix >= 0 && ix < w && iy >= 0 && iy < h) {
-        out.setPixel(x, y, src.getPixel(ix, iy));
+        // Composite over white: a transparent source must not become
+        // opaque black in the rotated copy.
+        final img.Pixel p = src.getPixel(ix, iy);
+        final int a = p.a.toInt();
+        final int r = ((p.r.toInt() * a + 255 * (255 - a)) / 255).round();
+        final int g = ((p.g.toInt() * a + 255 * (255 - a)) / 255).round();
+        final int b = ((p.b.toInt() * a + 255 * (255 - a)) / 255).round();
+        out.setPixelRgba(x, y, r, g, b, 255);
       } else {
         out.setPixelRgba(x, y, 255, 255, 255, 255);
       }
