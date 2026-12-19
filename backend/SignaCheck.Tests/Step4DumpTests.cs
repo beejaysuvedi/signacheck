@@ -21,7 +21,15 @@ public class Step4DumpTests
         {
             FixturePair p = Fixtures.Single(id);
             ComparisonOutcome o = service.Compare(p.A, p.B);
-            ScoreResult s = o.Score!;
+            if (o.Score is null)
+            {
+                sb.AppendLine($"{id,-5} | GATE REJECT: {o.RescanReason}");
+                sb.AppendLine($"      A: {Side(p.A)}");
+                sb.AppendLine($"      B: {Side(p.B)}");
+                continue;
+            }
+
+            ScoreResult s = o.Score;
             SubScores u = s.SubScores;
             sb.AppendLine(
                 $"{id,-5} | {s.Similarity,5:F1} | {o.SimilarityPercent,3} | " +

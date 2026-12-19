@@ -113,6 +113,11 @@ public sealed class SignatureNormalizer
     /// Capture tilt above this is a rotated scan, not handwriting slant.
     public const double DeskewThresholdDegrees = 25.0;
 
+    /// Ink-box height every image is resampled to before measurement
+    /// (see [ResampleToCanonical]). Equal to the ink height of the
+    /// reference real sample, so that capture keeps its exact rendering.
+    public const int CanonicalInkHeight = 456;
+
     public NormalizedSignature Normalize(DecodedImage image)
     {
         Mat gray = image.Gray;
@@ -135,6 +140,9 @@ public sealed class SignatureNormalizer
         // --- noise reduction ---------------------------------------------
         Mat smooth = new Mat();
         Cv2.GaussianBlur(flat, smooth, new Size(3, 3), 0);
+
+        // --- canonical measurement resolution ----------------------------
+        double toSource = ResampleToCanonical(ref smooth);
 
         // --- adaptive threshold (+ Otsu fallback) ------------------------
         Mat binary = AdaptiveInkMask(smooth, 0, out int block);
@@ -164,7 +172,8 @@ public sealed class SignatureNormalizer
         binary = cleaned;
 
         int inkPixels = Cv2.CountNonZero(binary);
-        if (inkPixels <= 0 || inkPixels < (long)(width * height * MinInkRatio))
+        if (inkPixels <= 0 ||
+            inkPixels < (long)smooth.Width * smooth.Height * MinInkRatio)
         {
             binary.Dispose();
             smooth.Dispose();
@@ -221,7 +230,7 @@ public sealed class SignatureNormalizer
         // --- metrics (crop is pre-deskew; flat is the full frame) ---------
         QualityMetrics metrics = Measure(
             image, flat, crop, binary, padded, significantBox,
-            strokeWidth, flipped, deskewApplied, slant);
+            strokeWidth, flipped, deskewApplied, slant, toSource);
 
         // --- fit onto the shared canvas (aspect preserved, padded) --------
         Mat canvas = FitToCanvas(deskewed, inkBox);
@@ -248,6 +257,48 @@ public sealed class SignatureNormalizer
         };
         smooth.Dispose();
         return result;
+    }
+
+    /// Thresholding, stroke-width and component measurements all scale
+    /// with resolution: the same signature captured at 2x fragments into
+    /// more connected components and reads thicker strokes, which the
+    /// scorer then mistakes for a different writing instrument or a
+    /// broken-up signature (and a rotation changes the ink-box height,
+    /// which made the height-bound canvas fit render the two sides at
+    /// different scales). Every image is therefore resampled so its ink
+    /// box is [CanonicalInkHeight] tall before measurement runs — scale
+    /// and rotation copies of one signature then yield the same
+    /// measurements and render on the shared canvas at one common scale.
+    /// Returns the factor that maps canonical coordinates back to source
+    /// coordinates (1 when no resample happened).
+    private static double ResampleToCanonical(ref Mat smooth)
+    {
+        // Pass-0 ink box at source resolution: the same component-cleaned
+        // measurement every capture gets, so two captures of one
+        // signature derive the same scale factor from it.
+        using Mat probe = AdaptiveInkMask(smooth, 0, out _);
+        double probeStroke = MeasureStrokeWidth(probe);
+        using Mat cleaned = CleanComponents(
+            probe, probeStroke, out _, out Rect box);
+        if (box.Height <= 0)
+        {
+            return 1.0;
+        }
+
+        double factor = CanonicalInkHeight / (double)box.Height;
+        factor = Math.Clamp(factor, 1.0 / 32.0, 32.0);
+        if (Math.Abs(factor - 1.0) <= 0.005)
+        {
+            return 1.0;
+        }
+
+        var resampled = new Mat();
+        Cv2.Resize(
+            smooth, resampled, new Size(0, 0), factor, factor,
+            factor < 1 ? InterpolationFlags.Area : InterpolationFlags.Linear);
+        smooth.Dispose();
+        smooth = resampled;
+        return 1.0 / factor;
     }
 
     // -------------------------------------------------------------------------
@@ -696,15 +747,26 @@ public sealed class SignatureNormalizer
         double strokeWidth,
         bool flipped,
         double deskew,
-        double slant)
+        double slant,
+        double toSource)
     {
         int width = image.Width;
         int height = image.Height;
 
+        // Masks and boxes live at the canonical measurement resolution;
+        // everything that reads the source frame (gate numbers, blur and
+        // contrast windows, border check) is mapped back so the reported
+        // metrics stay in source pixels, exactly as the gate was
+        // calibrated.
         Rect tight = Cv2.BoundingRect(cropMask);
+        Rect tightSrc = MapToSource(tight, toSource, width, height);
+        Rect paddedSrc = MapToSource(paddedBox, toSource, width, height);
+        Rect frameSrc = MapToSource(frameBox, toSource, width, height);
+        double strokeSource = strokeWidth * toSource;
+
         long inkPixels = Cv2.CountNonZero(cropMask);
         long total = (long)width * height;
-        double inkRatio = inkPixels / (double)total;
+        double inkRatio = inkPixels * toSource * toSource / (double)total;
         double coverage = inkPixels / (double)Math.Max(1, (long)tight.Width * tight.Height);
 
         using var mean = new Mat();
@@ -713,7 +775,7 @@ public sealed class SignatureNormalizer
         // Blur: variance of the Laplacian over the flattened ink region
         // (generous margins, so blank paper does not dilute the number the
         // way a whole-frame measurement would).
-        Rect blurWindow = Pad(tight, width, height, 0.10);
+        Rect blurWindow = Pad(tightSrc, width, height, 0.10);
         using var flatRegion = new Mat(flat, blurWindow);
         using var regionMask = new Mat(
             flatRegion.Rows, flatRegion.Cols, MatType.CV_8UC1, Scalar.All(255));
@@ -726,7 +788,10 @@ public sealed class SignatureNormalizer
         // A band around every stroke (2x stroke width) is anti-aliasing and
         // resampling ringing, not paper: exclude it from all background
         // stats so soft edges cannot masquerade as a mottled background.
-        int band = (int)Math.Clamp(4 * strokeWidth + 3, 7, 81);
+        // The band is in canonical pixels; the cap only guards against
+        // absurd kernels (an upscaled tiny scan legitimately measures a
+        // much thicker stroke than the old source-resolution cap assumed).
+        int band = (int)Math.Clamp(4 * strokeWidth + 3, 7, 401);
         using var bandKernel = Cv2.GetStructuringElement(
             MorphShapes.Rect, new Size(band, band));
         using var nearInk = new Mat();
@@ -739,45 +804,94 @@ public sealed class SignatureNormalizer
             Cv2.BitwiseNot(fullMask, bgOnly);
         }
 
-        Mat inkMask = cropMask; // owned by the caller, not disposed here
-        using var flatRegionInk = new Mat(flat, paddedBox);
-        Cv2.MeanStdDev(flat, mean, stddev, bgOnly);
+        // The statistics below run over the source frame, so the canonical
+        // masks are nearest-neighbour resampled back (binary masks: block
+        // replication preserves the classification exactly).
+        Mat bgStats = bgOnly;
+        bool ownBgStats = false;
+        Mat inkStats = cropMask; // cropMask itself stays owned by the caller
+        bool ownInkStats = false;
+        if (toSource != 1.0)
+        {
+            bgStats = ResizeNearest(bgOnly, width, height);
+            ownBgStats = true;
+            inkStats = ResizeNearest(cropMask, paddedSrc.Width, paddedSrc.Height);
+            ownInkStats = true;
+        }
+
+        using var flatRegionInk = new Mat(flat, paddedSrc);
+        Cv2.MeanStdDev(flat, mean, stddev, bgStats);
         double bgMean = mean.At<double>(0);
-        Cv2.MeanStdDev(flatRegionInk, mean, stddev, inkMask);
+        Cv2.MeanStdDev(flatRegionInk, mean, stddev, inkStats);
         double inkMean = mean.At<double>(0);
         double contrast = Math.Max(0, bgMean - inkMean);
 
         // Background stability on the *original* luminance (before
         // flattening) — this is where shadows and paper texture show up.
         Mat source = image.Gray;
-        Cv2.MeanStdDev(source, mean, stddev, bgOnly);
+        Cv2.MeanStdDev(source, mean, stddev, bgStats);
         double backgroundStdDev = stddev.At<double>(0);
-        double borderStdDev = BorderStdDev(source, bgOnly);
+        double borderStdDev = BorderStdDev(source, bgStats);
+
+        if (ownBgStats)
+        {
+            bgStats.Dispose();
+        }
+
+        if (ownInkStats)
+        {
+            inkStats.Dispose();
+        }
 
         bool touches =
-            frameBox.X <= 1 ||
-            frameBox.Y <= 1 ||
-            frameBox.Right >= width - 2 ||
-            frameBox.Bottom >= height - 2;
+            frameSrc.X <= 1 ||
+            frameSrc.Y <= 1 ||
+            frameSrc.Right >= width - 2 ||
+            frameSrc.Bottom >= height - 2;
 
         return new QualityMetrics
         {
             ImageWidth = width,
             ImageHeight = height,
-            InkWidth = tight.Width,
-            InkHeight = tight.Height,
+            InkWidth = tightSrc.Width,
+            InkHeight = tightSrc.Height,
             InkRatio = inkRatio,
             Coverage = coverage,
             BlurVariance = blurVariance,
             Contrast = contrast,
             BackgroundStdDev = backgroundStdDev,
             BorderStdDev = borderStdDev,
-            StrokeWidth = strokeWidth,
+            StrokeWidth = strokeSource,
             TouchesBorder = touches,
             PolarityFlipped = flipped,
             DeskewDegrees = Math.Abs(deskew),
             SlantDegrees = slant,
         };
+    }
+
+    /// Maps a canonical-resolution box back onto the source frame,
+    /// clipped so that rounding can never leave the image.
+    private static Rect MapToSource(Rect box, double toSource, int width, int height)
+    {
+        if (toSource == 1.0)
+        {
+            return box;
+        }
+
+        int x0 = Math.Clamp((int)Math.Round(box.X * toSource), 0, width - 1);
+        int y0 = Math.Clamp((int)Math.Round(box.Y * toSource), 0, height - 1);
+        int x1 = Math.Clamp((int)Math.Round(box.Right * toSource), x0 + 1, width);
+        int y1 = Math.Clamp((int)Math.Round(box.Bottom * toSource), y0 + 1, height);
+        return new Rect(x0, y0, x1 - x0, y1 - y0);
+    }
+
+    private static Mat ResizeNearest(Mat mask, int width, int height)
+    {
+        var resampled = new Mat();
+        Cv2.Resize(
+            mask, resampled, new Size(width, height), 0, 0,
+            InterpolationFlags.Nearest);
+        return resampled;
     }
 
     /// Std-dev of the outer 4% frame ring, background pixels only: uneven
