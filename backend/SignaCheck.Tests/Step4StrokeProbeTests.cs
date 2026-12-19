@@ -79,12 +79,58 @@ public class Step4StrokeProbeTests
             smooth.Dispose();
         }
 
+        // Blur-equivariance test: does a pre-blur kernel scaled with the
+        // resolution make the 2x mask match the original's topology?
+        sb.AppendLine("--- pre-blur kernels (comp | p99 | 2A/P) ---");
+        foreach ((string label, byte[] bytes) in new[]
+                 {
+                     ("A orig ", g03.A),
+                     ("B 2x   ", g03.B),
+                 })
+        {
+            using DecodedImage decoded = ImageLoader.Load(bytes);
+            using Mat gray = decoded.Gray;
+            Mat background = EstimateBackground(gray);
+            Mat flat = Flatten(gray, background);
+            background.Dispose();
+
+            foreach (int kernel in new[] { 3, 5, 7, 9, 11, 13, 15 })
+            {
+                var smooth = new Mat();
+                Cv2.GaussianBlur(flat, smooth, new Size(kernel, kernel), 0);
+                int block = StrokeAwareBlock(smooth, 0);
+                Mat binary = Adaptive(smooth, block);
+                double stroke = StrokeP99(binary);
+                for (int pass = 1; pass < 3; pass++)
+                {
+                    int wanted = StrokeAwareBlock(smooth, stroke);
+                    if (wanted <= block)
+                    {
+                        break;
+                    }
+
+                    binary.Dispose();
+                    block = wanted;
+                    binary = Adaptive(smooth, block);
+                    stroke = StrokeP99(binary);
+                }
+
+                (double ap, _, _) = AreaPerimeter(binary);
+                sb.Append($"{label} k={kernel,2}: comp={Components(binary),2} p99={stroke,4:F1} 2A/P={ap,5:F1} | ");
+                binary.Dispose();
+                smooth.Dispose();
+            }
+
+            sb.AppendLine();
+            flat.Dispose();
+        }
+
         throw new Xunit.Sdk.XunitException(sb.ToString());
     }
 
     private static (double, double, long) AreaPerimeter(Mat mask)
     {
-        Cv2.FindContours(mask, out Point[][] contours, out _, RetrModes.External,
+        Cv2.FindContours(mask, out Point[][] contours, out _, RetrievalModes.External,
             ContourApproximationModes.ApproxSimple);
         double peri = 0;
         foreach (Point[] c in contours)
