@@ -6,10 +6,31 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!--
+    Step 6: the native OpenCV runtime must match the build/deploy OS.
+    Default: win runtime on Windows, linux-x64 runtime everywhere else.
+    Override explicitly when cross-publishing, e.g.:
+      dotnet publish -r linux-x64 -p:SignaCheckOpenCvRuntime=linux
+    Both packages exist in the exact same version as OpenCvSharp4 itself,
+    so the native and managed sides cannot drift apart.
+  -->
+  <PropertyGroup>
+    <SignaCheckOpenCvRuntime Condition="'$(SignaCheckOpenCvRuntime)' == '' AND $([MSBuild]::IsOSPlatform('Windows'))">win</SignaCheckOpenCvRuntime>
+    <SignaCheckOpenCvRuntime Condition="'$(SignaCheckOpenCvRuntime)' == ''">linux</SignaCheckOpenCvRuntime>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.16" />
     <PackageReference Include="OpenCvSharp4" Version="4.14.0.20261127" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SignaCheckOpenCvRuntime)' == 'win'">
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.14.0.20261127" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(SignaCheckOpenCvRuntime)' == 'linux'">
+    <!-- Official manylinux_2_28 build: Ubuntu 20.04+, Debian 10+, glibc 2.28+. -->
+    <PackageReference Include="OpenCvSharp4.official.runtime.linux-x64" Version="4.14.0.20261127" />
   </ItemGroup>
 
 </Project>

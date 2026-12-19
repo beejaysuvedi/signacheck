@@ -18,12 +18,24 @@ import 'signature_comparison.dart';
 /// [SignatureApiException]; callers that want to keep working offline
 /// catch it and fall back to the on-device engine.
 class SignatureApi {
-  SignatureApi({required this.baseUrl, HttpClient? client})
-    : _client = client ?? HttpClient();
+  SignatureApi({
+    required this.baseUrl,
+    this.username,
+    this.password,
+    HttpClient? client,
+  }) : _client = client ?? HttpClient();
 
   /// Base URL of the backend, e.g. `http://10.0.2.2:5000` (Android
   /// emulator) or `http://192.168.1.20:5000` (LAN machine).
   final String baseUrl;
+
+  /// Optional HTTP Basic credentials, passed as
+  /// `--dart-define=SIGNACHECK_API_USER=...` /
+  /// `--dart-define=SIGNACHECK_API_PASS=...` at build/run time. Null
+  /// (the default) sends no `Authorization` header, which is what an
+  /// open backend or the on-device fallback expects.
+  final String? username;
+  final String? password;
 
   final HttpClient _client;
 

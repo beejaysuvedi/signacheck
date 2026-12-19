@@ -1,10 +1,102 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using OpenCvSharp;
 using SignaCheck.Api.Imaging;
 using SignaCheck.Api.Pipeline;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// --- Step 6: transport limits --------------------------------------------
+// A comparison POST carries two base64 images (base64 inflates raw bytes
+// by 4/3). A phone photo is ~2 MB, so 8 MB of decoded image per side is
+// generous headroom; the 24 MB body cap stops a client from making the
+// server buffer more than two such images plus JSON overhead.
+builder.WebHost.ConfigureKestrel(options =>
+    options.Limits.MaxRequestBodySize = ApiLimits.MaxBodyBytes);
+
 builder.Services.AddSingleton<ComparisonService>();
+
+// --- Step 6: rate limiting -----------------------------------------------
+// Fixed window per client IP, applied to /api/compare only
+// (/api/health stays open for load-balancer probes).
+// SIGNACHECK_RATE_LIMIT overrides the default of 30 per minute.
+int comparePerMinute = int.TryParse(
+    builder.Configuration["SIGNACHECK_RATE_LIMIT"], out int configured)
+    ? configured
+    : 30;
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("compare", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = comparePerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        context.HttpContext.Response.Headers["Retry-After"] = "60";
+        await context.HttpContext.Response.WriteAsJsonAsync(
+            new
+            {
+                code = "rate_limited",
+                message = "Too many comparisons from this client; retry in a minute.",
+            },
+            cancellationToken);
+    };
+});
+
+// --- Step 6: optional HTTP Basic auth -------------------------------------
+// Set SIGNACHECK_API_USER and SIGNACHECK_API_PASS (environment variables)
+// to require credentials on /api/compare. /api/health stays open. When
+// either value is missing the endpoint runs open and a warning is logged,
+// so development and the test suites are unaffected.
+string? apiUser = builder.Configuration["SIGNACHECK_API_USER"];
+string? apiPass = builder.Configuration["SIGNACHECK_API_PASS"];
+bool requireAuth =
+    !string.IsNullOrWhiteSpace(apiUser) && !string.IsNullOrWhiteSpace(apiPass);
+
 var app = builder.Build();
+app.UseRateLimiter();
+
+if (!requireAuth)
+{
+    app.Logger.LogWarning(
+        "SIGNACHECK_API_USER / SIGNACHECK_API_PASS are not both set — " +
+        "/api/compare accepts unauthenticated requests.");
+}
+else
+{
+    string expectedUser = apiUser!;
+    string expectedPass = apiPass!;
+    app.Use(async (context, next) =>
+    {
+        if (context.Request.Path.StartsWithSegments("/api/compare") &&
+            !IsAuthorized(
+                context.Request.Headers.Authorization.ToString(),
+                expectedUser,
+                expectedPass))
+        {
+            context.Response.Headers["WWW-Authenticate"] =
+                "Basic realm=\"SignaCheck\", charset=\"UTF-8\"";
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsJsonAsync(new
+            {
+                code = "unauthorized",
+                message = "Valid Basic credentials are required.",
+            });
+            return;
+        }
+
+        await next();
+    });
+}
 
 app.MapGet("/api/health", () => Results.Ok(new
 {
@@ -96,9 +188,12 @@ app.MapPost("/api/compare", (CompareRequest request, ComparisonService service) 
     }
     catch (ImageLoadException ex)
     {
-        int status = ex.Error == ImageLoadError.Blank
-            ? StatusCodes.Status422UnprocessableEntity
-            : StatusCodes.Status400BadRequest;
+        int status = ex.Error switch
+        {
+            ImageLoadError.Blank => StatusCodes.Status422UnprocessableEntity,
+            ImageLoadError.Oversized => StatusCodes.Status413PayloadTooLarge,
+            _ => StatusCodes.Status400BadRequest,
+        };
         return Results.Json(new { code = ex.Code, message = ex.Message }, statusCode: status);
     }
     catch (FormatException)
@@ -107,7 +202,7 @@ app.MapPost("/api/compare", (CompareRequest request, ComparisonService service) 
             new { code = "unreadable", message = "The image payload is not valid base64." },
             statusCode: StatusCodes.Status400BadRequest);
     }
-});
+}).RequireRateLimiting("compare");
 
 app.Run();
 
@@ -126,6 +221,51 @@ static object EntryDto(FeedbackEntry entry) => new
     text = entry.Text,
 };
 
+/// Validates an `Authorization: Basic <base64 user:pass>` header against
+/// the configured credentials. Both values are hashed first so the
+/// comparison stays constant-time even when the lengths differ.
+static bool IsAuthorized(string? header, string expectedUser, string expectedPass)
+{
+    const string prefix = "Basic ";
+    if (string.IsNullOrEmpty(header) ||
+        !header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+    {
+        return false;
+    }
+
+    byte[] decoded;
+    try
+    {
+        decoded = Convert.FromBase64String(header[prefix.Length..].Trim());
+    }
+    catch (FormatException)
+    {
+        return false;
+    }
+
+    string credentials;
+    try
+    {
+        credentials = Encoding.UTF8.GetString(decoded);
+    }
+    catch (ArgumentException)
+    {
+        return false;
+    }
+
+    int colon = credentials.IndexOf(':');
+    string user = colon >= 0 ? credentials[..colon] : credentials;
+    string pass = colon >= 0 ? credentials[(colon + 1)..] : string.Empty;
+
+    byte[] userHash = SHA256.HashData(Encoding.UTF8.GetBytes(user));
+    byte[] passHash = SHA256.HashData(Encoding.UTF8.GetBytes(pass));
+    return
+        CryptographicOperations.FixedTimeEquals(
+            userHash, SHA256.HashData(Encoding.UTF8.GetBytes(expectedUser))) &&
+        CryptographicOperations.FixedTimeEquals(
+            passHash, SHA256.HashData(Encoding.UTF8.GetBytes(expectedPass)));
+}
+
 static byte[] DecodeBase64Image(string? value, string field)
 {
     if (string.IsNullOrWhiteSpace(value))
@@ -140,12 +280,30 @@ static byte[] DecodeBase64Image(string? value, string field)
         payload = payload[(comma + 1)..];
     }
 
+    // Cap the encoded length first: an oversized payload must be rejected
+    // before Convert.FromBase64String allocates it (base64 length for
+    // MaxImageBytes raw bytes is ceil(n / 3) * 4, padding included).
+    long maxEncodedLength = ((long)ApiLimits.MaxImageBytes + 2) / 3 * 4;
+    if (payload.Length > maxEncodedLength)
+    {
+        throw new ImageLoadException(
+            ImageLoadError.Oversized,
+            $"{field} exceeds the {ApiLimits.MaxImageBytes / (1024 * 1024)} MB limit.");
+    }
+
     try
     {
         byte[] bytes = Convert.FromBase64String(payload);
         if (bytes.Length == 0)
         {
             throw new ImageLoadException(ImageLoadError.Empty, $"{field} is empty.");
+        }
+
+        if (bytes.Length > ApiLimits.MaxImageBytes)
+        {
+            throw new ImageLoadException(
+                ImageLoadError.Oversized,
+                $"{field} exceeds the {ApiLimits.MaxImageBytes / (1024 * 1024)} MB limit.");
         }
 
         return bytes;
@@ -155,6 +313,16 @@ static byte[] DecodeBase64Image(string? value, string field)
         throw new ImageLoadException(
             ImageLoadError.Unreadable, $"{field} is not valid base64 image data.");
     }
+}
+
+/// Transport limits for the HTTP surface (Step 6).
+public static class ApiLimits
+{
+    /// Max decoded bytes for one image side of a comparison.
+    public const int MaxImageBytes = 8 * 1024 * 1024;
+
+    /// Max request body: two base64 images plus JSON overhead.
+    public const long MaxBodyBytes = 24L * 1024 * 1024;
 }
 
 /// Exposed for WebApplicationFactory-based integration tests.
