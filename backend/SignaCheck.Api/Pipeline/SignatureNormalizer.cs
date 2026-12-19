@@ -137,10 +137,27 @@ public sealed class SignatureNormalizer
         Cv2.GaussianBlur(flat, smooth, new Size(3, 3), 0);
 
         // --- adaptive threshold (+ Otsu fallback) ------------------------
-        Mat binary = AdaptiveInkMask(smooth);
+        Mat binary = AdaptiveInkMask(smooth, 0, out int block);
+        double strokeWidth = MeasureStrokeWidth(binary);
+
+        // The local window must be wider than the strokes: otherwise the
+        // inside of a thick pen falls within C of the local mean and reads
+        // as background, leaving a hollow stroke. Re-threshold until the
+        // window covers the measured stroke width (bounded, monotonic).
+        for (int pass = 0; pass < 3; pass++)
+        {
+            int wanted = StrokeAwareBlock(smooth, strokeWidth);
+            if (wanted <= block)
+            {
+                break;
+            }
+
+            binary.Dispose();
+            binary = AdaptiveInkMask(smooth, strokeWidth, out block);
+            strokeWidth = MeasureStrokeWidth(binary);
+        }
 
         // --- connected-component noise removal + contour crop -------------
-        double strokeWidth = MeasureStrokeWidth(binary);
         var cleaned = CleanComponents(
             binary, strokeWidth, out int components, out Rect significantBox);
         binary.Dispose();
@@ -161,7 +178,6 @@ public sealed class SignatureNormalizer
         // the whole photo.
         Rect padded = Pad(significantBox, width, height, 0.02);
         Mat crop = SubMask(binary, padded);
-        using Mat flatCrop = new Mat(flat, padded);
 
         // --- deskew (only clearly rotated captures) ----------------------
         double slant = DominantAngle(crop);
@@ -202,9 +218,10 @@ public sealed class SignatureNormalizer
                 ImageLoadError.Blank, "A signature image has no visible ink.");
         }
 
-        // --- metrics (on the pre-deskew crop, same size as flatCrop) ------
+        // --- metrics (crop is pre-deskew; flat is the full frame) ---------
         QualityMetrics metrics = Measure(
-            image, flatCrop, crop, binary, significantBox, strokeWidth, flipped, deskewApplied, slant);
+            image, flat, crop, binary, padded, significantBox,
+            strokeWidth, flipped, deskewApplied, slant);
 
         // --- fit onto the shared canvas (aspect preserved, padded) --------
         Mat canvas = FitToCanvas(deskewed, inkBox);
@@ -309,7 +326,10 @@ public sealed class SignatureNormalizer
     /// Adaptive threshold (local mean, so a shadow gradient cannot hide
     /// strokes) with an Otsu fallback for images where the local mean is
     /// dominated by ink.
-    private static Mat AdaptiveInkMask(Mat smooth)
+    /// Local-window size for the adaptive threshold: at least the usual
+    /// fraction of the short side, and always wider than the pen stroke so
+    /// the inside of a thick stroke stays ink.
+    private static int StrokeAwareBlock(Mat smooth, double strokeWidth)
     {
         int minDim = Math.Min(smooth.Width, smooth.Height);
         int block = (int)(minDim / 15.0);
@@ -319,6 +339,25 @@ public sealed class SignatureNormalizer
         }
 
         block = Math.Clamp(block, 11, 51);
+
+        int strokeBlock = (int)Math.Ceiling(3.0 * strokeWidth + 1);
+        if (strokeBlock % 2 == 0)
+        {
+            strokeBlock++;
+        }
+
+        strokeBlock = Math.Clamp(strokeBlock, 11, 101);
+        return Math.Max(block, strokeBlock);
+    }
+
+    /// Adaptive threshold (local mean, so a shadow gradient cannot hide
+    /// strokes) with an Otsu fallback. [blockUsed] reports the window that
+    /// produced the result, or int.MaxValue when the Otsu fallback took
+    /// over (the window no longer applies).
+    private static Mat AdaptiveInkMask(Mat smooth, double strokeHint, out int blockUsed)
+    {
+        int block = StrokeAwareBlock(smooth, strokeHint);
+        blockUsed = block;
 
         var binary = new Mat();
         Cv2.AdaptiveThreshold(
@@ -337,6 +376,8 @@ public sealed class SignatureNormalizer
             {
                 Cv2.BitwiseNot(binary, binary);
             }
+
+            blockUsed = int.MaxValue; // global threshold: no window to grow
         }
 
         return binary;
@@ -371,7 +412,10 @@ public sealed class SignatureNormalizer
             histogram[Math.Clamp(width, 0, 255)]++;
         }
 
-        long target = Math.Max(1, ink * 95 / 100);
+        // 99th percentile: wide strokes have few but non-negligible centre
+        // pixels, so the tail catches them; the median would sit at half
+        // the stroke width.
+        long target = Math.Max(1, ink * 99 / 100);
         long running = 0;
         for (int i = 0; i < histogram.Length; i++)
         {
@@ -647,6 +691,7 @@ public sealed class SignatureNormalizer
         Mat flat,
         Mat cropMask,
         Mat fullMask,
+        Rect paddedBox,
         Rect frameBox,
         double strokeWidth,
         bool flipped,
@@ -662,42 +707,52 @@ public sealed class SignatureNormalizer
         double inkRatio = inkPixels / (double)total;
         double coverage = inkPixels / (double)Math.Max(1, (long)tight.Width * tight.Height);
 
-        using var allMask = new Mat(cropMask.Rows, cropMask.Cols, MatType.CV_8UC1, Scalar.All(255));
         using var mean = new Mat();
         using var stddev = new Mat();
-        using var kernel = Cv2.GetStructuringElement(MorphShapes.Rect, new Size(3, 3));
 
-        // Blur: variance of the Laplacian over the flattened image.
+        // Blur: variance of the Laplacian over the flattened ink region
+        // (generous margins, so blank paper does not dilute the number the
+        // way a whole-frame measurement would).
+        Rect blurWindow = Pad(tight, width, height, 0.10);
+        using var flatRegion = new Mat(flat, blurWindow);
+        using var regionMask = new Mat(
+            flatRegion.Rows, flatRegion.Cols, MatType.CV_8UC1, Scalar.All(255));
         using var lap = new Mat();
-        Cv2.Laplacian(flat, lap, MatType.CV_64F);
-        Cv2.MeanStdDev(lap, mean, stddev, allMask);
+        Cv2.Laplacian(flatRegion, lap, MatType.CV_64F);
+        Cv2.MeanStdDev(lap, mean, stddev, regionMask);
         double blurVariance = stddev.At<double>(0) * stddev.At<double>(0);
 
         // Contrast: background vs ink luminance on the flattened image.
-        // The band right around a stroke is anti-aliasing, not paper: erode
-        // it away so soft edges cannot masquerade as a mottled background.
-        Mat inkMask = cropMask; // owned by the caller, not disposed here
-        using var bgMask = new Mat();
+        // A band around every stroke (2x stroke width) is anti-aliasing and
+        // resampling ringing, not paper: exclude it from all background
+        // stats so soft edges cannot masquerade as a mottled background.
+        int band = (int)Math.Clamp(4 * strokeWidth + 3, 7, 81);
+        using var bandKernel = Cv2.GetStructuringElement(
+            MorphShapes.Rect, new Size(band, band));
+        using var nearInk = new Mat();
         using var bgOnly = new Mat();
-        Cv2.BitwiseNot(inkMask, bgMask);
-        Cv2.Erode(bgMask, bgOnly, kernel, iterations: 3);
+        Cv2.Dilate(fullMask, nearInk, bandKernel);
+        Cv2.BitwiseNot(nearInk, bgOnly);
+        if (Cv2.CountNonZero(bgOnly) < 100)
+        {
+            // Ink covers the frame: fall back to everything that is not ink.
+            Cv2.BitwiseNot(fullMask, bgOnly);
+        }
 
+        Mat inkMask = cropMask; // owned by the caller, not disposed here
+        using var flatRegionInk = new Mat(flat, paddedBox);
         Cv2.MeanStdDev(flat, mean, stddev, bgOnly);
         double bgMean = mean.At<double>(0);
-        Cv2.MeanStdDev(flat, mean, stddev, inkMask);
+        Cv2.MeanStdDev(flatRegionInk, mean, stddev, inkMask);
         double inkMean = mean.At<double>(0);
         double contrast = Math.Max(0, bgMean - inkMean);
 
         // Background stability on the *original* luminance (before
         // flattening) — this is where shadows and paper texture show up.
         Mat source = image.Gray;
-        using var frameInk = new Mat();
-        using var frameBackground = new Mat();
-        Cv2.BitwiseNot(fullMask, frameInk);
-        Cv2.Erode(frameInk, frameBackground, kernel, iterations: 3);
-        Cv2.MeanStdDev(source, mean, stddev, frameBackground);
+        Cv2.MeanStdDev(source, mean, stddev, bgOnly);
         double backgroundStdDev = stddev.At<double>(0);
-        double borderStdDev = BorderStdDev(source, frameBackground);
+        double borderStdDev = BorderStdDev(source, bgOnly);
 
         bool touches =
             frameBox.X <= 1 ||
