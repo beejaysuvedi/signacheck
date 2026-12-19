@@ -91,29 +91,33 @@ class SignatureProcessor {
   SignatureProcessor._();
 
   /// Pixel size of a captured photo, decoded in a background isolate so
-  /// the UI never stutters on large camera images.
+  /// the UI never stutters on large camera images. EXIF orientation is
+  /// baked first, so the reported size is the upright size.
   static ({int width, int height}) dimensions(Uint8List bytes) {
-    final img.Image? decoded = img.decodeImage(bytes);
-    if (decoded == null) {
-      throw const FormatException('Could not read this photo.');
-    }
-    return (width: decoded.width, height: decoded.height);
+    final img.Image image = _decodeUpright(bytes);
+    return (width: image.width, height: image.height);
   }
 
   /// Rotates / mirrors photo bytes in place of re-capturing, so the bytes
-  /// on screen always match the bytes the processor sees.
+  /// on screen always match the bytes the processor sees. EXIF orientation
+  /// is baked in as part of the transform.
   static Uint8List transform(
     Uint8List bytes, {
     int rotationDegrees = 0,
     bool flipHorizontal = false,
   }) {
-    if (rotationDegrees % 360 == 0 && !flipHorizontal) return bytes;
-
     final img.Image? decoded = img.decodeImage(bytes);
     if (decoded == null) {
       throw const FormatException('Could not read this photo.');
     }
-    img.Image image = decoded;
+    final bool needsBake =
+        decoded.exif.imageIfd.hasOrientation &&
+        decoded.exif.imageIfd.orientation != 1;
+    if (!needsBake && rotationDegrees % 360 == 0 && !flipHorizontal) {
+      return bytes;
+    }
+
+    img.Image image = needsBake ? img.bakeOrientation(decoded) : decoded;
     if (flipHorizontal) {
       image = img.copyFlip(image, direction: img.FlipDirection.horizontal);
     }
@@ -131,11 +135,7 @@ class SignatureProcessor {
     Uint8List bytes, {
     SignatureQuad quad = const SignatureQuad.full(),
   }) {
-    final img.Image? decoded = img.decodeImage(bytes);
-    if (decoded == null) {
-      throw const FormatException('Could not read this photo.');
-    }
-    img.Image image = decoded;
+    img.Image image = _decodeUpright(bytes);
 
     if (!quad.isFull) {
       final double maxX = (image.width - 1).toDouble();
@@ -167,6 +167,20 @@ class SignatureProcessor {
   // -------------------------------------------------------------------------
   // Levels: paper -> 255, ink -> dark, anti-aliasing kept as midtones.
   // -------------------------------------------------------------------------
+
+  /// Decodes photo bytes with any EXIF orientation baked in. Throws
+  /// [FormatException] when the bytes are not a readable image.
+  static img.Image _decodeUpright(Uint8List bytes) {
+    final img.Image? decoded = img.decodeImage(bytes);
+    if (decoded == null) {
+      throw const FormatException('Could not read this photo.');
+    }
+    if (decoded.exif.imageIfd.hasOrientation &&
+        decoded.exif.imageIfd.orientation != 1) {
+      return img.bakeOrientation(decoded);
+    }
+    return decoded;
+  }
 
   static void _stretchToPaper(img.Image image) {
     // Paper reference: bright end of the border ring. Using a high
