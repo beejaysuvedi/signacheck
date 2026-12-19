@@ -1,13 +1,14 @@
 using System.Text;
+using SignaCheck.Api.Imaging;
 using SignaCheck.Api.Pipeline;
 
 namespace SignaCheck.Tests;
 
-/// SCRATCH (Phase 6D Step 4): dump sub-scores for the scale/rotation
-/// regressions — G03 (scaled 2x: on-device 100 → .NET 91.3) and
-/// G05 (rotated -7°: on-device 97 → .NET 82.0) — plus controls G01/G02/G04,
-/// to find WHICH term loses points and why (fix the cause, not the
-/// threshold).
+/// SCRATCH (Phase 6D Step 4): dump sub-scores AND per-side normalizer
+/// metrics for the scale/rotation regressions — G03 (scaled 2x: on-device
+/// 100 → .NET 91.3) and G05 (rotated -7°: on-device 97 → .NET 82.0) —
+/// plus controls G01/G02/G04, to find WHICH term loses points and why
+/// (fix the cause, not the threshold).
 public class Step4DumpTests
 {
     [Fact]
@@ -28,8 +29,22 @@ public class Step4DumpTests
                 $"{u.Stroke,6:F1} {u.Components,5:F1} {u.Slant,5:F1} | " +
                 $"{s.AlignmentDegrees,3} {s.AlignmentDx,3} {s.AlignmentDy,3} " +
                 $"{s.ChamferDistance,7:F3} {s.Hausdorff90,7:F3}   ({p.Description})");
+            sb.AppendLine($"      A: {Side(p.A)}");
+            sb.AppendLine($"      B: {Side(p.B)}");
         }
 
         throw new Xunit.Sdk.XunitException(sb.ToString());
+    }
+
+    private static string Side(byte[] bytes)
+    {
+        using DecodedImage decoded = ImageLoader.Load(bytes);
+        using NormalizedSignature n = new SignatureNormalizer().Normalize(decoded);
+        QualityMetrics q = n.Quality;
+        return
+            $"comp={n.ComponentCount,3} strokePx={q.StrokeWidth,5:F1} " +
+            $"strokeRel={n.StrokeWidthRelative:F3} ink={q.InkWidth}x{q.InkHeight} " +
+            $"frame={q.ImageWidth}x{q.ImageHeight} slant={q.SlantDegrees:F1} " +
+            $"deskew={q.DeskewDegrees:F1} inkRatio={q.InkRatio:F3}";
     }
 }
