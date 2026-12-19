@@ -94,15 +94,20 @@ class ComparisonResult {
 /// Lightweight, deterministic image comparison for handwritten signatures.
 ///
 /// Pipeline (identical for both inputs):
-///  1. decode → flatten transparency onto white → grayscale luminance
-///  2. Otsu threshold → binary ink mask (blank images are rejected)
+///  1. decode → bake EXIF orientation → flatten transparency onto white →
+///     grayscale luminance
+///  2. Otsu threshold → binary ink mask (blank images are rejected; a dark
+///     class covering most of the frame flips polarity so light ink on a
+///     dark surface is read correctly)
 ///  3. crop to the ink bounding box, scale to a shared 256x128 canvas
 ///     (aspect preserved, centred — normalizes resolution and margins)
-///  4. alignment search: rotate B by -12°..12° (2° steps) around its own
-///     centroid, re-fit, then translate so the centroids match; keep the
-///     rotation with the best IoU against A
-///  5. metrics: blurred cosine similarity + IoU → overall similarity;
-///     raw aspect/density and centroid offsets → size/position deltas
+///  4. alignment search: rotate B by -12°..12° (1° steps) around its own
+///     centroid, re-fit, then translate so the centroids match; refine the
+///     translation with a small integer offset search — keep the alignment
+///     with the best overlap against A
+///  5. metrics: blurred cosine similarity + stroke-tolerant overlap →
+///     overall similarity; raw aspect/density and centroid offsets →
+///     size/position deltas
 ///  6. red/blue difference overlay PNG of the aligned masks
 ///
 /// This measures *visual* resemblance only. It cannot and does not prove
@@ -117,8 +122,22 @@ abstract class SignatureComparison {
 
   /// Rotation candidates in degrees, around each mask's own centroid.
   static const List<double> _rotationCandidates = <double>[
-    -12, -10, -8, -6, -4, -2, 0, 2, 4, 6, 8, 10, 12,
+    -12, -11, -10, -9, -8, -7, -6, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, 6,
+    7, 8, 9, 10, 11, 12,
   ];
+
+  /// Half-size of the integer translation search (in canvas pixels) that
+  /// refines the centroid alignment of the best rotation candidate.
+  static const int _translationSearch = 4;
+
+  /// Distance (canvas pixels) within which two ink pixels still count as
+  /// matching. Forgives pen-width differences and anti-aliased edges
+  /// without rewarding genuinely different shapes.
+  static const int _strokeTolerance = 2;
+
+  /// When Otsu's dark class covers more than this share of the frame the
+  /// polarity is inverted (light ink on a dark surface).
+  static const double _flipInkRatio = 0.5;
 
   /// Weights of the two overlap signals in the overall similarity.
   static const double _pixelWeight = 0.55;
@@ -165,6 +184,12 @@ abstract class SignatureComparison {
         'One of the signature images could not be read.',
       );
     }
+    // Phone photos carry EXIF orientation instead of rotated pixels;
+    // bake it so every input arrives upright.
+    if (decoded.exif.imageIfd.hasOrientation &&
+        decoded.exif.imageIfd.orientation != 1) {
+      return img.bakeOrientation(decoded);
+    }
     return decoded;
   }
 
@@ -209,6 +234,17 @@ abstract class SignatureComparison {
         inkCount++;
       }
     }
+
+    // Light ink on a dark surface: Otsu marks the *background* as the
+    // dark class. Signatures never cover most of a frame, so when the
+    // dark class does, flip the polarity and read the light class as ink.
+    if (inkCount > total * _flipInkRatio) {
+      for (int i = 0; i < total; i++) {
+        mask[i] = mask[i] == 1 ? 0 : 1;
+      }
+      inkCount = total - inkCount;
+    }
+
     if (inkCount < _minInkPixels || inkCount < total * _minInkRatio) {
       throw const ComparisonException(
         'blank',
@@ -320,10 +356,13 @@ abstract class SignatureComparison {
       );
     }
 
-    // Rotation + translation search: undo capture tilt, then line up the
-    // centroids, keeping the rotation with the best overlap.
+    // Rotation + coarse translation search: undo capture tilt, then line
+    // up the centroids, keeping the rotation with the best overlap.
     final ({double x, double y}) centroidA = _centroid(fitA.mask);
     Uint8List bestAligned = fitA.mask;
+    Uint8List bestFitB = fitA.mask;
+    int bestDx = 0;
+    int bestDy = 0;
     double bestIou = 0;
     bool found = false;
 
@@ -350,15 +389,16 @@ abstract class SignatureComparison {
       if (fitB == null) continue;
 
       final ({double x, double y}) centroidB = _centroid(fitB.mask);
-      final Uint8List aligned = _shift(
-        fitB.mask,
-        (centroidA.x - centroidB.x).round(),
-        (centroidA.y - centroidB.y).round(),
-      );
+      final int dx = (centroidA.x - centroidB.x).round();
+      final int dy = (centroidA.y - centroidB.y).round();
+      final Uint8List aligned = _shift(fitB.mask, dx, dy);
       final double iou = _iou(fitA.mask, aligned);
       if (!found || iou > bestIou) {
         bestIou = iou;
         bestAligned = aligned;
+        bestFitB = fitB.mask;
+        bestDx = dx;
+        bestDy = dy;
         found = true;
       }
     }
@@ -369,13 +409,40 @@ abstract class SignatureComparison {
       );
     }
 
+    // Integer translation refinement: the centroid is only a first guess,
+    // a few pixels of drift cost a lot of overlap on thin strokes.
+    final int baseDx = bestDx;
+    final int baseDy = bestDy;
+    for (int ddy = -_translationSearch; ddy <= _translationSearch; ddy++) {
+      for (int ddx = -_translationSearch; ddx <= _translationSearch; ddx++) {
+        if (ddx == 0 && ddy == 0) continue;
+        final Uint8List aligned = _shift(
+          bestFitB,
+          baseDx + ddx,
+          baseDy + ddy,
+        );
+        final double iou = _iou(fitA.mask, aligned);
+        if (iou > bestIou) {
+          bestIou = iou;
+          bestAligned = aligned;
+          bestDx = baseDx + ddx;
+          bestDy = baseDy + ddy;
+        }
+      }
+    }
+
     // Soft (blurred) pixel agreement tolerates 1-2px edge differences.
     final Float32List softA = _boxBlur(fitA.mask, canvasWidth, canvasHeight);
     final Float32List softB = _boxBlur(bestAligned, canvasWidth, canvasHeight);
     final double pixelScore = _cosineSimilarity(softA, softB);
 
-    final double similarity = _pixelWeight * pixelScore +
-        _shapeWeight * bestIou;
+    // Stroke-tolerant overlap: ink within [_strokeTolerance] px still
+    // counts as matching, so pen-width and anti-aliasing differences do
+    // not dominate — genuinely different shapes still score low.
+    final double shapeScore = _tolerantOverlap(fitA.mask, bestAligned);
+
+    final double similarity =
+        _pixelWeight * pixelScore + _shapeWeight * shapeScore;
 
     // Size / position diagnostics from the raw (unaligned) captures.
     final double aspectDelta =
@@ -397,7 +464,7 @@ abstract class SignatureComparison {
 
     return ComparisonResult(
       similarity: similarity.clamp(0.0, 1.0),
-      shapeScore: bestIou.clamp(0.0, 1.0),
+      shapeScore: shapeScore.clamp(0.0, 1.0),
       sizeDelta: sizeDelta,
       positionDelta: positionDelta,
       aspectA: sideA.aspect,
@@ -548,6 +615,82 @@ abstract class SignatureComparison {
     }
     if (union == 0) return 0;
     return intersection / union;
+  }
+
+  /// Stroke-tolerant overlap (F1 of tolerance-based precision/recall):
+  /// every ink pixel of A within [_strokeTolerance] px of B counts as a
+  /// hit and vice versa. Two captures of the same signature with
+  /// different pen widths or anti-aliased edges score near 1; shapes
+  /// that diverge by more than the tolerance score low.
+  static double _tolerantOverlap(Uint8List a, Uint8List b) {
+    final Uint8List dilateA = _dilate(
+      a,
+      canvasWidth,
+      canvasHeight,
+      _strokeTolerance,
+    );
+    final Uint8List dilateB = _dilate(
+      b,
+      canvasWidth,
+      canvasHeight,
+      _strokeTolerance,
+    );
+    int countA = 0;
+    int countB = 0;
+    int hitA = 0;
+    int hitB = 0;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] == 1) {
+        countA++;
+        if (dilateB[i] == 1) hitA++;
+      }
+      if (b[i] == 1) {
+        countB++;
+        if (dilateA[i] == 1) hitB++;
+      }
+    }
+    if (countA == 0 || countB == 0) return 0;
+    final double precision = hitA / countA;
+    final double recall = hitB / countB;
+    if (precision + recall == 0) return 0;
+    return 2 * precision * recall / (precision + recall);
+  }
+
+  /// Binary dilation with a square (Chebyshev) structuring element of the
+  /// given radius, done as two separable passes with early exit.
+  static Uint8List _dilate(Uint8List mask, int width, int height, int radius) {
+    final Uint8List horizontal = Uint8List(width * height);
+    for (int y = 0; y < height; y++) {
+      final int row = y * width;
+      for (int x = 0; x < width; x++) {
+        final int start = x - radius < 0 ? 0 : x - radius;
+        final int end = x + radius >= width ? width - 1 : x + radius;
+        int value = 0;
+        for (int k = start; k <= end; k++) {
+          if (mask[row + k] == 1) {
+            value = 1;
+            break;
+          }
+        }
+        horizontal[row + x] = value;
+      }
+    }
+    final Uint8List out = Uint8List(width * height);
+    for (int x = 0; x < width; x++) {
+      for (int y = 0; y < height; y++) {
+        final int start = y - radius < 0 ? 0 : y - radius;
+        final int end = y + radius >= height ? height - 1 : y + radius;
+        int value = 0;
+        for (int k = start; k <= end; k++) {
+          if (horizontal[k * width + x] == 1) {
+            value = 1;
+            break;
+          }
+        }
+        out[y * width + x] = value;
+      }
+    }
+    return out;
   }
 
   // -------------------------------------------------------------------------
