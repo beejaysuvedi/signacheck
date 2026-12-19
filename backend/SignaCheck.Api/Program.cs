@@ -18,14 +18,11 @@ builder.WebHost.ConfigureKestrel(options =>
 
 builder.Services.AddSingleton<ComparisonService>();
 
-// --- Step 6: rate limiting -----------------------------------------------
-// Fixed window per client IP, applied to /api/compare only
-// (/api/health stays open for load-balancer probes).
-// SIGNACHECK_RATE_LIMIT overrides the default of 30 per minute.
-int comparePerMinute = int.TryParse(
-    builder.Configuration["SIGNACHECK_RATE_LIMIT"], out int configured)
-    ? configured
-    : 30;
+// Rate-limit settings are filled from configuration *after* the app is
+// built (all configuration sources are only assembled then) and read by
+// the limiter policy itself when a request arrives.
+RateLimitSettings rateLimit = new();
+builder.Services.AddSingleton(rateLimit);
 
 builder.Services.AddRateLimiter(options =>
 {
@@ -35,7 +32,7 @@ builder.Services.AddRateLimiter(options =>
             httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = comparePerMinute,
+                PermitLimit = rateLimit.PerMinute,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
             }));
@@ -52,18 +49,28 @@ builder.Services.AddRateLimiter(options =>
     };
 });
 
-// --- Step 6: optional HTTP Basic auth -------------------------------------
-// Set SIGNACHECK_API_USER and SIGNACHECK_API_PASS (environment variables)
-// to require credentials on /api/compare. /api/health stays open. When
-// either value is missing the endpoint runs open and a warning is logged,
-// so development and the test suites are unaffected.
-string? apiUser = builder.Configuration["SIGNACHECK_API_USER"];
-string? apiPass = builder.Configuration["SIGNACHECK_API_PASS"];
-bool requireAuth =
-    !string.IsNullOrWhiteSpace(apiUser) && !string.IsNullOrWhiteSpace(apiPass);
-
 var app = builder.Build();
 app.UseRateLimiter();
+
+// --- Step 6: configuration, auth ------------------------------------------
+// Read from the built app: environment variables, appsettings and any
+// test-injected sources are all present only at this point.
+IConfiguration config = app.Configuration;
+
+// SIGNACHECK_RATE_LIMIT overrides the default of 30 comparisons/minute
+// per client IP (applied to /api/compare only; /api/health stays open
+// for load-balancer probes).
+rateLimit.PerMinute = int.TryParse(
+    config["SIGNACHECK_RATE_LIMIT"], out int configured) ? configured : 30;
+
+// Set SIGNACHECK_API_USER and SIGNACHECK_API_PASS (environment variables)
+// to require HTTP Basic credentials on /api/compare. When either value is
+// missing the endpoint runs open and a warning is logged, so development
+// and the test suites are unaffected.
+string? apiUser = config["SIGNACHECK_API_USER"];
+string? apiPass = config["SIGNACHECK_API_PASS"];
+bool requireAuth =
+    !string.IsNullOrWhiteSpace(apiUser) && !string.IsNullOrWhiteSpace(apiPass);
 
 if (!requireAuth)
 {
@@ -323,6 +330,14 @@ public static class ApiLimits
 
     /// Max request body: two base64 images plus JSON overhead.
     public const long MaxBodyBytes = 24L * 1024 * 1024;
+}
+
+/// Rate-limit settings, filled from configuration after the app is built
+/// and read by the limiter policy when a request arrives (Step 6).
+public sealed class RateLimitSettings
+{
+    /// Comparisons allowed per client IP per minute.
+    public int PerMinute { get; set; } = 30;
 }
 
 /// Exposed for WebApplicationFactory-based integration tests.
