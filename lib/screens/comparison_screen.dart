@@ -53,6 +53,17 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   /// Empty (the default) keeps the original on-device behaviour.
   static const String _apiUrl = String.fromEnvironment('SIGNACHECK_API_URL');
 
+  /// Optional HTTP Basic credentials for a backend that has auth
+  /// enabled (server env `SIGNACHECK_API_USER` / `SIGNACHECK_API_PASS`):
+  /// `--dart-define=SIGNACHECK_API_USER=... --dart-define=SIGNACHECK_API_PASS=...`.
+  /// Empty (the default) sends no Authorization header.
+  static const String _apiUser = String.fromEnvironment(
+    'SIGNACHECK_API_USER',
+  );
+  static const String _apiPass = String.fromEnvironment(
+    'SIGNACHECK_API_PASS',
+  );
+
   SignatureApi? _api;
 
   @override
@@ -74,7 +85,11 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       return compareInBackground(bytesA, bytesB);
     }
 
-    final SignatureApi api = _api ??= SignatureApi(baseUrl: _apiUrl);
+    final SignatureApi api = _api ??= SignatureApi(
+      baseUrl: _apiUrl,
+      username: _apiUser.isEmpty ? null : _apiUser,
+      password: _apiPass.isEmpty ? null : _apiPass,
+    );
     try {
       return await api.compare(bytesA, bytesB);
     } on SignatureApiException {

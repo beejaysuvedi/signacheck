@@ -79,6 +79,14 @@ class SignatureApi {
     try {
       final HttpClientRequest request = await _client.postUrl(_compareUri);
       request.headers.contentType = ContentType.json;
+      final String? user = username;
+      final String? pass = password;
+      if (user != null && pass != null) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Basic ${base64Encode(utf8.encode('$user:$pass'))}',
+        );
+      }
       request.write(
         jsonEncode(<String, String>{
           'imageA': base64Encode(imageA),
