@@ -235,7 +235,7 @@ class _WelcomeSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final String first =
         PlaceholderData.userName.split(' ').first;
-    final String greeting = Formatters.greeting(DateTime.now());
+    final String greeting = Formatters.greeting(Formatters.now());
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,

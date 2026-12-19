@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/captured_signature.dart';
 import '../models/comparison_arguments.dart';
 import '../navigation/app_router.dart';
+import '../services/signature_api.dart';
 import '../services/signature_comparison.dart';
 import '../services/signature_session.dart';
 import '../theme/app_colors.dart';
@@ -45,6 +46,41 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
 
   bool _comparing = false;
   String? _error;
+
+  /// Set at build time to send comparisons to the .NET backend instead
+  /// of running the on-device engine:
+  /// `flutter run --dart-define=SIGNACHECK_API_URL=http://10.0.2.2:5000`.
+  /// Empty (the default) keeps the original on-device behaviour.
+  static const String _apiUrl = String.fromEnvironment('SIGNACHECK_API_URL');
+
+  SignatureApi? _api;
+
+  @override
+  void dispose() {
+    _api?.close();
+    super.dispose();
+  }
+
+  /// Runs a comparison on the backend when one is configured, falling
+  /// back to the on-device engine whenever the backend cannot be
+  /// reached (offline, server down) so the screen keeps working.
+  /// [ComparisonException] — including the backend's `rescan_required`
+  /// — is *not* swallowed: it is shown to the user as-is.
+  Future<ComparisonResult> _runComparison(
+    Uint8List bytesA,
+    Uint8List bytesB,
+  ) async {
+    if (_apiUrl.isEmpty) {
+      return compareInBackground(bytesA, bytesB);
+    }
+
+    final SignatureApi api = _api ??= SignatureApi(baseUrl: _apiUrl);
+    try {
+      return await api.compare(bytesA, bytesB);
+    } on SignatureApiException {
+      return compareInBackground(bytesA, bytesB);
+    }
+  }
 
   @override
   void initState() {
@@ -232,7 +268,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     });
 
     try {
-      final ComparisonResult result = await compareInBackground(
+      final ComparisonResult result = await _runComparison(
         bytesA,
         bytesB,
       );

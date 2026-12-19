@@ -18,6 +18,7 @@ public sealed record ScoreResult(
     double Similarity,
     SubScores SubScores,
     double ChamferDistance,
+    double Hausdorff90,
     double AlignmentDegrees,
     double AlignmentDx,
     double AlignmentDy,
@@ -38,11 +39,18 @@ public sealed record ScoreResult(
 public sealed class SignatureScorer
 {
     // --- weights (sum = 1.0) ------------------------------------------
-    public const double ShapeWeight = 0.55;
-    public const double SpacingWeight = 0.15;
-    public const double AspectWeight = 0.08;
-    public const double SizeWeight = 0.08;
-    public const double StrokeWeight = 0.06;
+    // Calibrated on the 26 labelled fixture pairs: chosen to maximise the
+    // gap between the worst genuine pair and the best different pair.
+    // Shape stays dominant (and the cap below enforces it outright);
+    // spacing and aspect carry the most information once rotation and
+    // pen thickness are factored out, while frame-share (size) is the
+    // weakest signal — it mostly reflects how the photo was framed — so
+    // it gets the smallest share.
+    public const double ShapeWeight = 0.48;
+    public const double SpacingWeight = 0.17;
+    public const double AspectWeight = 0.15;
+    public const double StrokeWeight = 0.07;
+    public const double SizeWeight = 0.05;
     public const double ComponentsWeight = 0.04;
     public const double SlantWeight = 0.04;
 
@@ -68,8 +76,7 @@ public sealed class SignatureScorer
         using Mat alignedCanvasB = Warp(b.Canvas, align.Degrees, align.Dx, align.Dy);
 
         double shape = ShapeScore(align.Chamfer);
-        double aspect = SubScoreAspect(
-            a.Aspect, CorrectedAspect(b, align.Degrees));
+        double aspect = SubScoreAspect(IntrinsicAspect(a.Canvas), IntrinsicAspect(b.Canvas));
         double slant = SubScoreSlant(
             a.Quality.SlantDegrees,
             b.Quality.SlantDegrees - align.Degrees);
@@ -96,6 +103,7 @@ public sealed class SignatureScorer
             Math.Round(overall, 1),
             subs,
             Math.Round(align.Chamfer, 2),
+            Math.Round(align.P90, 2),
             Math.Round(align.Degrees, 2),
             Math.Round(align.Dx, 1),
             Math.Round(align.Dy, 1),
@@ -103,7 +111,7 @@ public sealed class SignatureScorer
     }
 
     private sealed record Alignment(
-        double Chamfer, double Degrees, double Dx, double Dy);
+        double Chamfer, double Degrees, double Dx, double Dy, double P90);
 
     // -------------------------------------------------------------------------
     // Shape: skeleton chamfer after a small rotation/translation search
@@ -155,11 +163,21 @@ public sealed class SignatureScorer
             }
         }
 
-        for (double degrees = bestDegrees - 2; degrees <= bestDegrees + 2; degrees += 1)
+        // Refine around the coarse winner. The window is computed from
+        // the *coarse* values and must not be re-read from the updated
+        // best*: otherwise an improving candidate widens its own window
+        // and the search walks away (it once aligned a pair by 17°/42 px,
+        // i.e. over-fitting unrelated signatures onto each other).
+        double coarseDegrees = bestDegrees;
+        int coarseDx = bestDx;
+        int coarseDy = bestDy;
+        for (double degrees = coarseDegrees - 2;
+             degrees <= coarseDegrees + 2;
+             degrees += 1)
         {
-            for (int dx = bestDx - 1; dx <= bestDx + 1; dx++)
+            for (int dx = coarseDx - 1; dx <= coarseDx + 1; dx++)
             {
-                for (int dy = bestDy - 1; dy <= bestDy + 1; dy++)
+                for (int dy = coarseDy - 1; dy <= coarseDy + 1; dy++)
                 {
                     double chamfer = ChamferAt(
                         skeletonB, aPoints, dtA, degrees, dx, dy);
@@ -177,9 +195,73 @@ public sealed class SignatureScorer
         if (bestChamfer == double.MaxValue)
         {
             bestChamfer = ShapeTau * 3; // one side had no skeleton at all
+            return new Alignment(bestChamfer, 0, 0, 0, bestChamfer);
         }
 
-        return new Alignment(bestChamfer, bestDegrees, bestDx, bestDy);
+        // Re-evaluate the winner to also get the partial Hausdorff distance
+        // (90th percentile of the same point-to-shape distances): the mean
+        // is what the score uses, the tail is reported as a cross-check.
+        MeanAndPercentile(
+            skeletonB, aPoints, dtA, bestDegrees, bestDx, bestDy,
+            out _, out double p90);
+
+        return new Alignment(bestChamfer, bestDegrees, bestDx, bestDy, p90);
+    }
+
+    /// Symmetric mean and 90th-percentile chamfer between A's skeleton
+    /// and B's skeleton after transforming B by (degrees, dx, dy).
+    private static void MeanAndPercentile(
+        Mat skeletonB, List<int> aPoints, float[] dtA,
+        double degrees, int dx, int dy,
+        out double mean, out double p90)
+    {
+        mean = double.MaxValue;
+        p90 = double.MaxValue;
+        if (aPoints.Count == 0)
+        {
+            return;
+        }
+
+        using Mat warped = Warp(skeletonB, degrees, dx, dy);
+        warped.GetArray(out byte[] bPixels);
+
+        List<int> bPoints = new(4096);
+        for (int i = 0; i < bPixels.Length; i++)
+        {
+            if (bPixels[i] != 0)
+            {
+                bPoints.Add(i);
+            }
+        }
+
+        if (bPoints.Count == 0)
+        {
+            return;
+        }
+
+        using Mat distanceB = DistanceMap(warped);
+        float[] dtB = ReadFloats(distanceB);
+
+        var distances = new List<double>(aPoints.Count + bPoints.Count);
+        foreach (int index in aPoints)
+        {
+            distances.Add(dtB[index]);
+        }
+
+        foreach (int index in bPoints)
+        {
+            distances.Add(dtA[index]);
+        }
+
+        distances.Sort();
+        double sum = 0;
+        foreach (double distance in distances)
+        {
+            sum += distance;
+        }
+
+        mean = sum / distances.Count;
+        p90 = distances[(int)((distances.Count - 1) * 0.90)];
     }
 
     /// Symmetric mean chamfer distance between A's skeleton and B's
@@ -288,46 +370,74 @@ public sealed class SignatureScorer
         return 100.0 * Math.Exp(-ratio / 0.45);
     }
 
-    /// Ink-box aspect of [signature] with the capture tilt removed. The
-    /// bounding box of a rotated region is wider and shorter than the
-    /// region itself, so a tilted capture would otherwise read as a
-    /// different proportion. The inverse rotation is only exact for a
-    /// rectangle, but the error largely cancels in the width/height ratio,
-    /// which is all this term uses. When the inverse would produce
-    /// impossible dimensions the raw aspect is kept.
-    private static double CorrectedAspect(NormalizedSignature signature, double degrees)
+    /// Intrinsic proportion of the ink: sqrt of the eigenvalue ratio of
+    /// the spatial covariance of the ink pixels. Eigenvalues are
+    /// rotation-invariant, so a tilted capture keeps its proportions, and
+    /// (unlike a bounding box) a thicker pen barely moves the number —
+    /// the spread of a signature comes from where its strokes go, not
+    /// from how wide the pen is.
+    public static double IntrinsicAspect(Mat canvas)
     {
-        double width = signature.Quality.InkWidth;
-        double height = signature.Quality.InkHeight;
-        if (height <= 0 || width <= 0 || Math.Abs(degrees) < 0.5 || Math.Abs(degrees) >= 45)
+        canvas.GetArray(out byte[] pixels);
+        int cols = canvas.Cols;
+
+        double sumX = 0;
+        double sumY = 0;
+        int count = 0;
+        for (int i = 0; i < pixels.Length; i++)
         {
-            return signature.Aspect;
+            if (pixels[i] == 0)
+            {
+                continue;
+            }
+
+            sumX += i % cols;
+            sumY += i / cols;
+            count++;
         }
 
-        double radians = Math.Abs(degrees) * Math.PI / 180.0;
-        double cosine = Math.Cos(radians);
-        double sine = Math.Sin(radians);
-        double determinant = cosine * cosine - sine * sine;
-
-        double unrotatedWidth = (width * cosine - height * sine) / determinant;
-        double unrotatedHeight = (height * cosine - width * sine) / determinant;
-
-        if (unrotatedWidth <= 0 || unrotatedHeight <= 0 ||
-            unrotatedWidth > width || unrotatedHeight > height)
+        if (count < 8)
         {
-            // Other rotation direction: the box only ever grows under
-            // rotation, so the valid branch is the one that shrinks.
-            unrotatedWidth = (width * cosine + height * sine) / determinant;
-            unrotatedHeight = (height * cosine + width * sine) / determinant;
+            return 0;
         }
 
-        if (unrotatedWidth <= 0 || unrotatedHeight <= 0 ||
-            unrotatedWidth > width || unrotatedHeight > height)
+        double meanX = sumX / count;
+        double meanY = sumY / count;
+
+        double mu20 = 0;
+        double mu02 = 0;
+        double mu11 = 0;
+        for (int i = 0; i < pixels.Length; i++)
         {
-            return signature.Aspect;
+            if (pixels[i] == 0)
+            {
+                continue;
+            }
+
+            double dx = (i % cols) - meanX;
+            double dy = (i / cols) - meanY;
+            mu20 += dx * dx;
+            mu02 += dy * dy;
+            mu11 += dx * dy;
         }
 
-        return unrotatedWidth / unrotatedHeight;
+        mu20 /= count;
+        mu02 /= count;
+        mu11 /= count;
+
+        double trace = mu20 + mu02;
+        double delta = Math.Sqrt(Math.Max(
+            0,
+            (mu20 - mu02) * (mu20 - mu02) / 4.0 + mu11 * mu11));
+        double lambdaMajor = trace / 2 + delta;
+        double lambdaMinor = trace / 2 - delta;
+
+        if (lambdaMinor <= 0.0001 || lambdaMajor <= 0)
+        {
+            return 0;
+        }
+
+        return Math.Sqrt(lambdaMajor / lambdaMinor);
     }
 
     private static double SubScoreSlant(double slantA, double slantB)

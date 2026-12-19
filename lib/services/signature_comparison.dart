@@ -18,6 +18,14 @@ class ComparisonException implements Exception {
 }
 
 /// How alike the two signatures look after alignment.
+///
+/// Thresholds are the Phase 6 calibration, shared with the .NET
+/// backend so both engines label the same score range the same way:
+/// on the 26 labelled pairs the on-device engine scores genuine
+/// captures 84.8–100% and clearly different signatures 0–61%, so the
+/// match zone starts at 78 — comfortably inside that gap, and above
+/// the ~75% that different signatures used to reach (which is what
+/// made them read as "Similar" before).
 enum ComparisonVerdict {
   verySimilar('Very similar'),
   similar('Similar'),
@@ -44,6 +52,7 @@ class ComparisonResult {
     required this.centroidOffsetX,
     required this.centroidOffsetY,
     required this.differencePng,
+    this.verdictOverride,
   });
 
   /// Overall visual similarity, `0..1`.
@@ -78,12 +87,21 @@ class ComparisonResult {
   static const int overlayBothColor = 0xFFAEBBD1;
   static const int overlayBackground = 0xFFFFFFFF;
 
-  ComparisonVerdict get verdict => switch ((similarity * 100).round()) {
-    >= 85 => ComparisonVerdict.verySimilar,
-    >= 65 => ComparisonVerdict.similar,
-    >= 40 => ComparisonVerdict.somewhatSimilar,
-    _ => ComparisonVerdict.different,
-  };
+  /// Verdict chosen by the engine that produced this result, when it is
+  /// not the on-device one: the .NET backend (Phase 6) calibrates its
+  /// thresholds against a labelled set and returns the label directly,
+  /// so the screen must not re-derive it from [similarity] with the
+  /// on-device thresholds. Null for local results.
+  final ComparisonVerdict? verdictOverride;
+
+  ComparisonVerdict get verdict =>
+      verdictOverride ??
+      switch ((similarity * 100).round()) {
+        >= 90 => ComparisonVerdict.verySimilar,
+        >= 78 => ComparisonVerdict.similar,
+        >= 55 => ComparisonVerdict.somewhatSimilar,
+        _ => ComparisonVerdict.different,
+      };
 
   int get similarityPercent => (similarity * 100).round();
   int get shapeDifferencePercent => ((1 - shapeScore) * 100).round();

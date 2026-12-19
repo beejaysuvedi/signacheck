@@ -71,8 +71,35 @@ public class OpenCvSmokeTests
             // instead of disappearing or staying as-is.
             int sourceInk = Cv2.CountNonZero(src);
             int skelInk = Cv2.CountNonZero(skeleton);
-            Assert.InRange(skelInk, 8, 16);
-            Assert.True(skelInk < sourceInk, $"{skelInk} should be < {sourceInk}");
+            Assert.True(skelInk > 0, $"{type}: skeleton is empty");
+            Assert.True(
+                skelInk < sourceInk,
+                $"{type}: {skelInk} should be < {sourceInk}");
+
+            // Thin means thin: no 2x2 block of ink may survive anywhere
+            // in the skeleton (that is what "thinned" means, and it is
+            // independent of how long the stroke is).
+            skeleton.GetArray(out byte[] pixels);
+            int cols = skeleton.Cols;
+            int rows = skeleton.Rows;
+            bool hasThickRegion = false;
+            for (int row = 0; row + 1 < rows && !hasThickRegion; row++)
+            {
+                for (int col = 0; col + 1 < cols; col++)
+                {
+                    int i = row * cols + col;
+                    if (pixels[i] != 0 && pixels[i + 1] != 0 &&
+                        pixels[i + cols] != 0 && pixels[i + cols + 1] != 0)
+                    {
+                        hasThickRegion = true;
+                        break;
+                    }
+                }
+            }
+
+            Assert.False(
+                hasThickRegion,
+                $"{type}: {skelInk} ink px but a 2x2 region survived — not thinned");
         }
     }
 
