@@ -13,7 +13,6 @@
     <SourceRoot Include="C:\Users\LENOVO\.nuget\packages\" />
   </ItemGroup>
   <ImportGroup Condition=" '$(ExcludeRestorePackageImports)' != 'true' ">
-    <Import Project="$(NuGetPackageRoot)sixlabors.imagesharp\4.1.4\build\SixLabors.ImageSharp.props" Condition="Exists('$(NuGetPackageRoot)sixlabors.imagesharp\4.1.4\build\SixLabors.ImageSharp.props')" />
     <Import Project="$(NuGetPackageRoot)opencvsharp4.runtime.win\4.14.0.20261127\build\net8.0\OpenCvSharp4.runtime.win.props" Condition="Exists('$(NuGetPackageRoot)opencvsharp4.runtime.win\4.14.0.20261127\build\net8.0\OpenCvSharp4.runtime.win.props')" />
   </ImportGroup>
 </Project>

@@ -1,7 +1,6 @@
 ﻿<?xml version="1.0" encoding="utf-8" standalone="no"?>
 <Project ToolsVersion="14.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ImportGroup Condition=" '$(ExcludeRestorePackageImports)' != 'true' ">
-    <Import Project="$(NuGetPackageRoot)sixlabors.imagesharp\4.1.4\build\SixLabors.ImageSharp.targets" Condition="Exists('$(NuGetPackageRoot)sixlabors.imagesharp\4.1.4\build\SixLabors.ImageSharp.targets')" />
     <Import Project="$(NuGetPackageRoot)opencvsharp4.runtime.win\4.14.0.20261127\build\net8.0\OpenCvSharp4.runtime.win.targets" Condition="Exists('$(NuGetPackageRoot)opencvsharp4.runtime.win\4.14.0.20261127\build\net8.0\OpenCvSharp4.runtime.win.targets')" />
     <Import Project="$(NuGetPackageRoot)microsoft.aspnetcore.openapi\10.0.16\build\Microsoft.AspNetCore.OpenApi.targets" Condition="Exists('$(NuGetPackageRoot)microsoft.aspnetcore.openapi\10.0.16\build\Microsoft.AspNetCore.OpenApi.targets')" />
   </ImportGroup>

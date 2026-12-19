@@ -57,10 +57,6 @@
             "OpenCvSharp4.runtime.win": {
               "target": "Package",
               "version": "[4.14.0.20261127, )"
-            },
-            "SixLabors.ImageSharp": {
-              "target": "Package",
-              "version": "[4.1.4, )"
             }
           },
           "imports": [

@@ -1,15 +1,13 @@
 {
   "version": 2,
-  "dgSpecHash": "QQd7wa4qxNg=",
+  "dgSpecHash": "a7sdCdzQTC4=",
   "success": true,
   "projectFilePath": "D:\\flutter_projects\\signacheck\\backend\\SignaCheck.Api\\SignaCheck.Api.csproj",
   "expectedPackageFiles": [
     "C:\\Users\\LENOVO\\.nuget\\packages\\microsoft.aspnetcore.openapi\\10.0.16\\microsoft.aspnetcore.openapi.10.0.16.nupkg.sha512",
     "C:\\Users\\LENOVO\\.nuget\\packages\\microsoft.openapi\\2.13.0\\microsoft.openapi.2.13.0.nupkg.sha512",
     "C:\\Users\\LENOVO\\.nuget\\packages\\opencvsharp4\\4.14.0.20261127\\opencvsharp4.4.14.0.20261127.nupkg.sha512",
-    "C:\\Users\\LENOVO\\.nuget\\packages\\opencvsharp4.runtime.win\\4.14.0.20261127\\opencvsharp4.runtime.win.4.14.0.20261127.nupkg.sha512",
-    "C:\\Users\\LENOVO\\.nuget\\packages\\sixlabors.imagesharp\\4.1.4\\sixlabors.imagesharp.4.1.4.nupkg.sha512",
-    "C:\\Users\\LENOVO\\.nuget\\packages\\system.io.hashing\\8.0.0\\system.io.hashing.8.0.0.nupkg.sha512"
+    "C:\\Users\\LENOVO\\.nuget\\packages\\opencvsharp4.runtime.win\\4.14.0.20261127\\opencvsharp4.runtime.win.4.14.0.20261127.nupkg.sha512"
   ],
   "logs": []
 }

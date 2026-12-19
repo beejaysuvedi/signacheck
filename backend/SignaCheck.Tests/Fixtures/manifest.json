@@ -1,0 +1,184 @@
+[
+  {
+    "id": "G01",
+    "genuine": true,
+    "description": "identical (real sample)",
+    "a": "G01_a.png",
+    "b": "G01_b.png"
+  },
+  {
+    "id": "G02",
+    "genuine": true,
+    "description": "scaled 0.5x",
+    "a": "G02_a.png",
+    "b": "G02_b.png"
+  },
+  {
+    "id": "G03",
+    "genuine": true,
+    "description": "scaled 2x",
+    "a": "G03_a.png",
+    "b": "G03_b.png"
+  },
+  {
+    "id": "G04",
+    "genuine": true,
+    "description": "rotated 5 deg",
+    "a": "G04_a.png",
+    "b": "G04_b.png"
+  },
+  {
+    "id": "G05",
+    "genuine": true,
+    "description": "rotated -7 deg",
+    "a": "G05_a.png",
+    "b": "G05_b.png"
+  },
+  {
+    "id": "G06",
+    "genuine": true,
+    "description": "blurred r=2",
+    "a": "G06_a.png",
+    "b": "G06_b.png"
+  },
+  {
+    "id": "G07",
+    "genuine": true,
+    "description": "noisy +-18",
+    "a": "G07_a.png",
+    "b": "G07_b.png"
+  },
+  {
+    "id": "G08",
+    "genuine": true,
+    "description": "jpeg q70",
+    "a": "G08_a.png",
+    "b": "G08_b.jpg"
+  },
+  {
+    "id": "G09",
+    "genuine": true,
+    "description": "transparent vs white bg (drawn)",
+    "a": "G09_a.png",
+    "b": "G09_b.png"
+  },
+  {
+    "id": "G10",
+    "genuine": true,
+    "description": "white vs dark bg (polarity flip)",
+    "a": "G10_a.png",
+    "b": "G10_b.png"
+  },
+  {
+    "id": "G11",
+    "genuine": true,
+    "description": "natural variation (same writer)",
+    "a": "G11_a.png",
+    "b": "G11_b.png"
+  },
+  {
+    "id": "G12",
+    "genuine": true,
+    "description": "degraded scan of same signature",
+    "a": "G12_a.png",
+    "b": "G12_b.jpg"
+  },
+  {
+    "id": "G13",
+    "genuine": true,
+    "description": "drawn vs photo-like capture",
+    "a": "G13_a.png",
+    "b": "G13_b.png"
+  },
+  {
+    "id": "G14",
+    "genuine": true,
+    "description": "pen thickness 3 vs 6 (same shape)",
+    "a": "G14_a.png",
+    "b": "G14_b.png"
+  },
+  {
+    "id": "D01",
+    "genuine": false,
+    "description": "real sample vs loop signature",
+    "a": "D01_a.png",
+    "b": "D01_b.png"
+  },
+  {
+    "id": "D02",
+    "genuine": false,
+    "description": "real sample vs mirrored real sample",
+    "a": "D02_a.png",
+    "b": "D02_b.png"
+  },
+  {
+    "id": "D03",
+    "genuine": false,
+    "description": "curve writer vs loop writer",
+    "a": "D03_a.png",
+    "b": "D03_b.png"
+  },
+  {
+    "id": "D04",
+    "genuine": false,
+    "description": "different proportions (wide vs tall)",
+    "a": "D04_a.png",
+    "b": "D04_b.png"
+  },
+  {
+    "id": "D05",
+    "genuine": false,
+    "description": "curve vs curve, different letters (2.6 cyc)",
+    "a": "D05_a.png",
+    "b": "D05_b.png"
+  },
+  {
+    "id": "D06",
+    "genuine": false,
+    "description": "real sample vs synthetic curve",
+    "a": "D06_a.png",
+    "b": "D06_b.png"
+  },
+  {
+    "id": "D07",
+    "genuine": false,
+    "description": "loop vs mirrored loop",
+    "a": "D07_a.png",
+    "b": "D07_b.png"
+  },
+  {
+    "id": "D08",
+    "genuine": false,
+    "description": "different loop position + size",
+    "a": "D08_a.png",
+    "b": "D08_b.png"
+  },
+  {
+    "id": "D09",
+    "genuine": false,
+    "description": "zigzag writer vs sine writer (same box)",
+    "a": "D09_a.png",
+    "b": "D09_b.png"
+  },
+  {
+    "id": "D10",
+    "genuine": false,
+    "description": "sine writer vs sine writer, other cadence",
+    "a": "D10_a.png",
+    "b": "D10_b.png"
+  },
+  {
+    "id": "D11",
+    "genuine": false,
+    "description": "thick pen, different letters (worst baseline FP)",
+    "a": "D11_a.png",
+    "b": "D11_b.png"
+  },
+  {
+    "id": "D12",
+    "genuine": false,
+    "description": "thick pen, sine vs zigzag",
+    "a": "D12_a.png",
+    "b": "D12_b.png"
+  }
+]
