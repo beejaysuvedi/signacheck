@@ -76,13 +76,13 @@ void main() {
     );
 
     test('maps percentages onto the four verdicts', () {
+      // Phase 6 calibration: 90 / 78 / 55 (identical to the backend).
       expect(resultWith(0.90).verdict, ComparisonVerdict.verySimilar);
-      expect(resultWith(0.85).verdict, ComparisonVerdict.verySimilar);
-      expect(resultWith(0.844).verdict, ComparisonVerdict.similar);
-      expect(resultWith(0.65).verdict, ComparisonVerdict.similar);
-      expect(resultWith(0.644).verdict, ComparisonVerdict.somewhatSimilar);
-      expect(resultWith(0.40).verdict, ComparisonVerdict.somewhatSimilar);
-      expect(resultWith(0.394).verdict, ComparisonVerdict.different);
+      expect(resultWith(0.894).verdict, ComparisonVerdict.similar);
+      expect(resultWith(0.78).verdict, ComparisonVerdict.similar);
+      expect(resultWith(0.774).verdict, ComparisonVerdict.somewhatSimilar);
+      expect(resultWith(0.55).verdict, ComparisonVerdict.somewhatSimilar);
+      expect(resultWith(0.544).verdict, ComparisonVerdict.different);
       expect(resultWith(0.0).verdict, ComparisonVerdict.different);
     });
 

@@ -1,5 +1,13 @@
 /// Small formatting helpers (kept dependency-free on purpose).
 abstract class Formatters {
+  /// Clock the time-dependent helpers read from.
+  ///
+  /// Production always uses the real time; widget tests pin it so a
+  /// golden recorded with "Good morning" does not start failing the
+  /// moment the clock strikes noon (the dashboard greeting changes at
+  /// 12:00 and 17:00).
+  static DateTime Function() now = DateTime.now;
+
   static const List<String> _months = [
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',

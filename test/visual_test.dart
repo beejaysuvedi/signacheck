@@ -6,6 +6,7 @@ import 'package:signacheck/main.dart';
 import 'package:signacheck/models/captured_signature.dart';
 import 'package:signacheck/services/signature_session.dart';
 import 'package:signacheck/utils/app_assets.dart';
+import 'package:signacheck/utils/formatters.dart';
 
 import 'helpers/fake_camera_platform.dart';
 import 'helpers/test_images.dart';
@@ -14,6 +15,12 @@ import 'helpers/test_images.dart';
 /// `flutter test --update-goldens` to render the screens to PNG and inspect
 /// them for spacing/alignment problems.
 void main() {
+  // The dashboard greeting ("Good morning/afternoon/evening") is derived
+  // from the wall clock, so the golden only matches during the time of
+  // day it was recorded in. Pin the clock to the morning the
+  // `goldens/dashboard.png` was captured in.
+  Formatters.now = () => DateTime(2026, 12, 14, 9, 30);
+
   const Size phone = Size(390, 844);
 
   Future<void> pumpAtPhoneSize(WidgetTester tester) async {
