@@ -394,13 +394,38 @@ List<LabelledPair> buildLabelledTestSet(Uint8List mineSign) {
       bytesA: buildSignatureCurve(cycles: 1.5, amplitude: 20),
       bytesB: buildSignatureCurve(cycles: 4.5, amplitude: 20, thickness: 2),
     ),
+    // Worst false positives found while probing the baseline engine:
+    // thick pen + similar ink envelope inflates the blurred-cosine term.
+    LabelledPair(
+      id: 'D11',
+      description: 'thick pen, different letters (worst baseline FP)',
+      genuine: false,
+      bytesA: buildSignatureCurve(thickness: 14),
+      bytesB: buildSignatureCurve(
+        thickness: 14,
+        cycles: 2.6,
+        phase: 1.9,
+        amplitude: 26,
+      ),
+    ),
+    LabelledPair(
+      id: 'D12',
+      description: 'thick pen, sine vs zigzag',
+      genuine: false,
+      bytesA: buildSignatureCurve(thickness: 12),
+      bytesB: _buildZigzagSignature(thickness: 12),
+    ),
   ];
   return pairs;
 }
 
 /// A third synthetic writer: sharp zig-zag strokes (angular printing)
 /// inside the same frame proportions as [buildSignatureCurve].
-Uint8List _buildZigzagSignature({int width = 320, int height = 140}) {
+Uint8List _buildZigzagSignature({
+  int width = 320,
+  int height = 140,
+  int thickness = 3,
+}) {
   final img.Image image = img.Image(width: width, height: height);
   for (int y = 0; y < height; y++) {
     for (int x = 0; x < width; x++) {
@@ -421,7 +446,7 @@ Uint8List _buildZigzagSignature({int width = 320, int height = 140}) {
       final double t = i / steps;
       final int x = (x0 + (x1 - x0) * t).round();
       final int y = (y0 + (y1 - y0) * t).round();
-      for (int d = -3; d <= 3; d++) {
+      for (int d = -thickness; d <= thickness; d++) {
         final int yy = y + d;
         if (x >= 0 && x < width && yy >= 0 && yy < height) {
           image.setPixelRgba(x, yy, 25, 30, 40, 255);
