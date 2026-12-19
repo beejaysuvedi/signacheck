@@ -102,3 +102,77 @@ Thresholds are enforced by `SeparationTests`, `QualityGateTests` and
 ```powershell
 dotnet test SignaCheck.Tests
 ```
+
+## Production hardening (Step 6)
+
+Enforced by `SecurityTests` (7 tests) on top of the existing validation.
+
+### HTTP Basic auth (optional, recommended for any non-localhost host)
+
+Set both environment variables on the server to require credentials on
+`POST /api/compare` (`GET /api/health` stays open for load-balancer
+probes). When either is missing the API logs a startup warning and runs
+open.
+
+```bash
+export SIGNACHECK_API_USER=signacheck
+export SIGNACHECK_API_PASS='choose-a-long-password'
+dotnet SignaCheck.Api.dll --urls http://0.0.0.0:5000
+```
+
+No/incorrect credentials → `401` with a `WWW-Authenticate: Basic` header
+and body `{ "code": "unauthorized" }`. The Flutter client sends the same
+values as build-time defines:
+
+```powershell
+flutter run --dart-define=SIGNACHECK_API_URL=http://10.0.2.2:5000 `
+            --dart-define=SIGNACHECK_API_USER=signacheck `
+            --dart-define=SIGNACHECK_API_PASS=choose-a-long-password
+```
+
+### Rate limiting
+
+Fixed window per client IP on `/api/compare` only: **30 requests per
+minute** by default, `SIGNACHECK_RATE_LIMIT` overrides it. Over the
+limit → `429` with `Retry-After: 60` and body
+`{ "code": "rate_limited" }`.
+
+### Upload size limits
+
+* 8 MB decoded bytes per image side → `413` with `{ "code": "oversized" }`
+  (checked on the base64 length *before* decoding, so a huge payload is
+  never allocated);
+* 24 MB Kestrel request-body cap as the transport-level backstop;
+* 40 MP / 16384 px-per-side pixel guard before decode (existing
+  `ImageLoader` limits).
+
+### Linux runtime & hosting
+
+The csproj picks the native OpenCV runtime per OS (override with
+`-p:SignaCheckOpenCvRuntime=win|linux`):
+
+| Build host | Package | Notes |
+|---|---|---|
+| Windows | `OpenCvSharp4.runtime.win` 4.14.0.20261127 | current dev setup |
+| Linux x64 | `OpenCvSharp4.official.runtime.linux-x64.slim` 4.14.0.20261127 | manylinux_2_28 → glibc 2.28+ (Ubuntu 20.04+, Debian 10+); slim = no GTK3/X11 needed, keeps every module the pipeline uses |
+
+Verified from Windows: `dotnet restore -p:SignaCheckOpenCvRuntime=linux`
+pulls `runtimes/linux-x64/native/libOpenCvSharpExtern.so` and
+`dotnet build -p:SignaCheckOpenCvRuntime=linux` compiles clean. Native
+execution needs a real Linux host/container (cannot be run on Windows).
+
+Publish on/for Linux:
+
+```bash
+dotnet publish SignaCheck.Api -c Release -r linux-x64 \
+  -p:SignaCheckOpenCvRuntime=linux -o publish
+# on the server:
+SIGNACHECK_API_USER=... SIGNACHECK_API_PASS=... \
+  dotnet publish/SignaCheck.Api.dll --urls http://0.0.0.0:5000
+```
+
+Reverse-proxy with TLS (nginx/caddy) in front, terminate certificates
+there, and keep the app bound to localhost behind the proxy. The full
+(non-slim) `OpenCvSharp4.official.runtime.linux-x64` package is the
+alternative when the complete module set is needed (requires
+`libgtk-3-0`).

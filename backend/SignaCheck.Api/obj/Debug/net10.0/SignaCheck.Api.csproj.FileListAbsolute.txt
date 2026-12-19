@@ -9,8 +9,6 @@ D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\SignaChe
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\Microsoft.AspNetCore.OpenApi.dll
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\Microsoft.OpenApi.dll
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\OpenCvSharp.dll
-D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\runtimes\win-x64\native\OpenCvSharpExtern.dll
-D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\runtimes\win-x64\native\opencv_videoio_ffmpeg4140_64.dll
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\obj\Debug\net10.0\SignaCheck.Api.csproj.AssemblyReference.cache
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\obj\Debug\net10.0\rpswa.dswa.cache.json
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\obj\Debug\net10.0\SignaCheck.Api.GeneratedMSBuildEditorConfig.editorconfig
@@ -35,3 +33,5 @@ D:\flutter_projects\signacheck\backend\SignaCheck.Api\obj\Debug\net10.0\refint\S
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\obj\Debug\net10.0\SignaCheck.Api.pdb
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\obj\Debug\net10.0\SignaCheck.Api.genruntimeconfig.cache
 D:\flutter_projects\signacheck\backend\SignaCheck.Api\obj\Debug\net10.0\ref\SignaCheck.Api.dll
+D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\runtimes\win-x64\native\OpenCvSharpExtern.dll
+D:\flutter_projects\signacheck\backend\SignaCheck.Api\bin\Debug\net10.0\runtimes\win-x64\native\opencv_videoio_ffmpeg4140_64.dll

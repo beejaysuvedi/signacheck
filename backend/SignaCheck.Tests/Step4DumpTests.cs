@@ -1,0 +1,35 @@
+using System.Text;
+using SignaCheck.Api.Pipeline;
+
+namespace SignaCheck.Tests;
+
+/// SCRATCH (Phase 6D Step 4): dump sub-scores for the scale/rotation
+/// regressions — G03 (scaled 2x: on-device 100 → .NET 91.3) and
+/// G05 (rotated -7°: on-device 97 → .NET 82.0) — plus controls G01/G02/G04,
+/// to find WHICH term loses points and why (fix the cause, not the
+/// threshold).
+public class Step4DumpTests
+{
+    [Fact]
+    public void Dump_scale_and_rotation_subscores()
+    {
+        var service = new ComparisonService();
+        var sb = new StringBuilder();
+        sb.AppendLine("id    | total | pct | shape  spacing aspect size   stroke comp  slant | deg dx  dy  chamfer haus90");
+        foreach (string id in new[] { "G01", "G02", "G03", "G04", "G05" })
+        {
+            FixturePair p = Fixtures.Single(id);
+            ComparisonOutcome o = service.Compare(p.A, p.B);
+            ScoreResult s = o.Score!;
+            SubScores u = s.SubScores;
+            sb.AppendLine(
+                $"{id,-5} | {s.Similarity,5:F1} | {o.SimilarityPercent,3} | " +
+                $"{u.Shape,6:F1} {u.Spacing,7:F1} {u.Aspect,6:F1} {u.Size,5:F1} " +
+                $"{u.Stroke,6:F1} {u.Components,5:F1} {u.Slant,5:F1} | " +
+                $"{s.AlignmentDegrees,3} {s.AlignmentDx,3} {s.AlignmentDy,3} " +
+                $"{s.ChamferDistance,7:F3} {s.Hausdorff90,7:F3}   ({p.Description})");
+        }
+
+        throw new Xunit.Sdk.XunitException(sb.ToString());
+    }
+}

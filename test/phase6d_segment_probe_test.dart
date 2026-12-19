@@ -10,7 +10,7 @@ import 'package:image/image.dart' as img;
 /// are labels, not signature content).
 ///
 /// Prints one line per photo:
-///   <id>: seg<i> x,y wxh ink=sol ...
+///   `id: seg0 x,y wxh ink=sol ...`
 void main() {
   test('segment real photos', () {
     final Directory dir = Directory('assets/sample signature');
