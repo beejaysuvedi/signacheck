@@ -354,10 +354,12 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
     final ProcessedCapture? processed = _processed;
     if (processed == null) return;
 
-    SignatureSession.scanned = CapturedSignature(
-      bytes: processed.png,
-      source: SignatureSource.scanned,
-      capturedAt: DateTime.now(),
+    SignatureSession.capture(
+      CapturedSignature(
+        bytes: processed.png,
+        source: SignatureSource.scanned,
+        capturedAt: DateTime.now(),
+      ),
     );
     _showMessage('Signature saved');
     Navigator.of(context).maybePop();
