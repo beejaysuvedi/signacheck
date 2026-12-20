@@ -79,7 +79,7 @@ class _DrawSignatureScreenState extends State<DrawSignatureScreen> {
       _activePointer = null;
       _savedPng = null;
     });
-    SignatureSession.drawn = null;
+    SignatureSession.clear(SignatureSource.drawn);
   }
 
   // -------------------------------------------------------------------------
@@ -111,10 +111,12 @@ class _DrawSignatureScreenState extends State<DrawSignatureScreen> {
         _savedPng = bytes;
         _saving = false;
       });
-      SignatureSession.drawn = CapturedSignature(
-        bytes: bytes,
-        source: SignatureSource.drawn,
-        capturedAt: DateTime.now(),
+      SignatureSession.capture(
+        CapturedSignature(
+          bytes: bytes,
+          source: SignatureSource.drawn,
+          capturedAt: DateTime.now(),
+        ),
       );
       _showMessage('Signature captured');
     } catch (_) {
