@@ -54,8 +54,19 @@ public sealed class SignatureScorer
     public const double ComponentsWeight = 0.04;
     public const double SlantWeight = 0.04;
 
-    /// Chamfer distance (canvas px) that maps to shape score ~50%.
+    /// Chamfer distance (canvas px) that maps to shape score ~50% when
+    /// the signature is rendered at [ReferenceRenderWidth]. The score
+    /// divides the measured chamfer by the pair's rendered width first,
+    /// so ShapeTau keeps its meaning at any render scale: the fit may
+    /// render one shape wide and another by height, and a relative
+    /// shape difference of the same size still maps to the same score.
     public const double ShapeTau = 14.0;
+
+    /// Rendered width (canvas px) ShapeTau was calibrated at — the
+    /// width-capped fit puts a flat signature at 70% of the canvas, so
+    /// "14 px" means 14 px at that reference render.
+    public const double ReferenceRenderWidth =
+        0.70 * NormalizedSignature.CanvasWidth;
 
     /// How far above the shape score the overall may be lifted by the
     /// secondary terms. Keeps "agreeing but differently shaped" pairs low.
@@ -75,7 +86,8 @@ public sealed class SignatureScorer
         // score as a different writing rhythm.
         using Mat alignedCanvasB = Warp(b.Canvas, align.Degrees, align.Dx, align.Dy);
 
-        double shape = ShapeScore(align.Chamfer);
+        double shape = ShapeScore(
+            align.Chamfer, InkWidth(a.Canvas), InkWidth(b.Canvas));
         double aspect = SubScoreAspect(IntrinsicAspect(a.Canvas), IntrinsicAspect(b.Canvas));
         double slant = SubScoreSlant(
             a.Quality.SlantDegrees,
@@ -117,8 +129,50 @@ public sealed class SignatureScorer
     // Shape: skeleton chamfer after a small rotation/translation search
     // -------------------------------------------------------------------------
 
-    private static double ShapeScore(double chamfer) =>
-        100.0 * Math.Exp(-chamfer / ShapeTau);
+    /// The chamfer is measured in canvas pixels, so its absolute size
+    /// is the size of the render it was measured on. Normalising by the
+    /// pair's rendered width first makes the score scale-free: the same
+    /// relative shape difference scores the same whether the fit
+    /// rendered the pair at 300 px or 500 px wide (ShapeTau then reads
+    /// as 14 px at the [ReferenceRenderWidth] calibration render).
+    private static double ShapeScore(
+        double chamfer, double renderedWidthA, double renderedWidthB)
+    {
+        double rendered = Math.Max(
+            1.0, (renderedWidthA + renderedWidthB) / 2.0);
+        double tau = ShapeTau * rendered / ReferenceRenderWidth;
+        return 100.0 * Math.Exp(-chamfer / tau);
+    }
+
+    /// Width (px) of the ink on a canvas — the scale the chamfer of
+    /// this side was measured in.
+    private static double InkWidth(Mat canvas)
+    {
+        canvas.GetArray(out byte[] pixels);
+        int cols = canvas.Cols;
+        int min = cols;
+        int max = -1;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            if (pixels[i] == 0)
+            {
+                continue;
+            }
+
+            int x = i % cols;
+            if (x < min)
+            {
+                min = x;
+            }
+
+            if (x > max)
+            {
+                max = x;
+            }
+        }
+
+        return max >= min ? max - min + 1 : 1;
+    }
 
     /// Two-stage search: a coarse sweep over rotation/translation, then a
     /// one-step refinement around the winner. Both skeletons live on the
