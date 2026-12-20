@@ -41,9 +41,6 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   CapturedSignature? _slotA;
   CapturedSignature? _slotB;
 
-  /// Which slot the open replace flow is for (`0` = A, `1` = B, `-1` = none).
-  int _replaceTarget = -1;
-
   bool _comparing = false;
   String? _error;
 
@@ -103,24 +100,36 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     _loadFromSession();
   }
 
-  /// Seeds the slots with the captures already in the session, in the
-  /// order drawn → uploaded → scanned.
+  /// Seeds the slots from the captures already in the session, in the
+  /// order drawn → uploaded → scanned — but only the first time the
+  /// screen opens. From then on each slot keeps its own session capture
+  /// ([SignatureSession.slotA] / [SignatureSession.slotB]), so replacing
+  /// Signature A can never overwrite Signature B (and vice versa).
   void _loadFromSession() {
-    final List<CapturedSignature> captures = <CapturedSignature>[
-      if (SignatureSession.drawn != null) SignatureSession.drawn!,
-      if (SignatureSession.uploaded != null) SignatureSession.uploaded!,
-      if (SignatureSession.scanned != null) SignatureSession.scanned!,
-    ];
-    _slotA = captures.isNotEmpty ? captures[0] : null;
-    _slotB = captures.length > 1 ? captures[1] : null;
+    if (SignatureSession.slotA == null && SignatureSession.slotB == null) {
+      final List<CapturedSignature> captures = <CapturedSignature>[
+        if (SignatureSession.drawn != null) SignatureSession.drawn!,
+        if (SignatureSession.uploaded != null) SignatureSession.uploaded!,
+        if (SignatureSession.scanned != null) SignatureSession.scanned!,
+      ];
+      if (captures.isNotEmpty) SignatureSession.slotA = captures[0];
+      if (captures.length > 1) SignatureSession.slotB = captures[1];
+    }
+    _slotA = SignatureSession.slotA;
+    _slotB = SignatureSession.slotB;
   }
 
   CapturedSignature? _slot(int index) => index == 0 ? _slotA : _slotB;
 
-  /// A comparison needs two captures from different sources — comparing a
-  /// signature with itself would always say "identical".
-  bool get _canCompare =>
-      _slotA != null && _slotB != null && _slotA!.source != _slotB!.source;
+  /// A comparison needs a capture in each slot. Both slots may use the
+  /// same input method — drawing both signatures is a valid pairing —
+  /// only the very same capture in both slots is rejected, since it
+  /// would always say "identical".
+  bool get _canCompare {
+    final CapturedSignature? a = _slotA;
+    final CapturedSignature? b = _slotB;
+    return a != null && b != null && !identical(a, b);
+  }
 
   // -------------------------------------------------------------------------
   // Replace / remove flows
