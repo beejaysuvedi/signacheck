@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -13,6 +14,10 @@ import 'package:signacheck/main.dart';
 
 import 'helpers/fake_camera_platform.dart';
 import 'helpers/test_images.dart';
+
+// Progress lines are the point of this test: they report where each
+// evidence file came from while it runs.
+// ignore_for_file: avoid_print
 
 /// Evidence for the guided crop: drives the real scan screen with a photo
 /// that carries a signature stroke in the middle and a marker block in
@@ -87,6 +92,36 @@ void main() {
     // 1. The original camera photo, untouched.
     File('$dir/1_original_camera_photo.png').writeAsBytesSync(original);
 
+    // The review is built after the crop isolate finishes, which happens
+    // inside `settle()`'s real-async window — so the photo's codec only
+    // starts on a later pump, and widget tests make no real progress
+    // outside `runAsync`. Wait for the decoded frame to arrive (the same
+    // thing golden capture relies on) or the boundary would rasterize
+    // the empty stack behind the image.
+    final Image photoWidget = tester.widget<Image>(
+      find.descendant(
+        of: find.byKey(const ValueKey('original-with-guide')),
+        matching: find.byType(Image),
+      ),
+    );
+    await tester.runAsync<void>(() async {
+      final ImageStream stream =
+          photoWidget.image.resolve(ImageConfiguration.empty);
+      final Completer<void> decoded = Completer<void>();
+      final ImageStreamListener listener = ImageStreamListener(
+        (ImageInfo info, bool _) {
+          if (!decoded.isCompleted) decoded.complete();
+        },
+      );
+      stream.addListener(listener);
+      try {
+        await decoded.future.timeout(const Duration(seconds: 5));
+      } finally {
+        stream.removeListener(listener);
+      }
+    });
+    await tester.pump();
+
     // 2. The original with the rectangle, captured straight from the
     //    widget tree so it is exactly what the user saw. `toImage`
     //    finishes when the frame is drawn, so it is started first and the
@@ -99,19 +134,19 @@ void main() {
     print('evidence: rasterizing the framed rectangle');
     final Future<ui.Image> pending = boundary.toImage(pixelRatio: 1);
     await tester.pump();
-    final ui.Image? painted = await pending;
+    final ui.Image painted = await pending;
     expect(painted, isNotNull, reason: 'could not rasterize the review');
     print('evidence: reading pixels back');
     // Encoding needs the raster thread, so it runs in the real-async zone
     // (the same thing golden capture does with the image it rasterized).
     final ByteData? png = await tester.runAsync<ByteData>(() async {
-      final ByteData? data = await painted!
+      final ByteData? data = await painted
           .toByteData(format: ui.ImageByteFormat.png);
       return data!;
     });
     File('$dir/2_framed_rectangle.png')
         .writeAsBytesSync(png!.buffer.asUint8List());
-    painted!.dispose();
+    painted.dispose();
     print('evidence: rectangle written');
 
     // 3. The cropped result.
@@ -145,7 +180,6 @@ void main() {
     expect(darkestAt(cut, 4, 4, cut.width - 8), lessThan(100),
         reason: 'crop kept the signature stroke');
 
-    // ignore: avoid_print
     print(
       'evidence: preview ${preview.width.toStringAsFixed(1)}x'
       '${preview.height.toStringAsFixed(1)} -> crop '

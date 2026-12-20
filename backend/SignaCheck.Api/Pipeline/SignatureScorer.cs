@@ -62,11 +62,15 @@ public sealed class SignatureScorer
     /// shape difference of the same size still maps to the same score.
     public const double ShapeTau = 14.0;
 
-    /// Rendered width (canvas px) ShapeTau was calibrated at — the
-    /// width-capped fit puts a flat signature at 70% of the canvas, so
-    /// "14 px" means 14 px at that reference render.
+    /// Rendered width (canvas px) ShapeTau is expressed against. The
+    /// fit renders each pair at its own width, so this is only the
+    /// yardstick: a pair rendered this wide needs a 14 px chamfer to
+    /// read as shape ~50. Calibrated on the labelled fixture set
+    /// (Fixtures.cs) so the relative chamfer separates the classes —
+    /// every genuine pair above MatchThreshold, every different pair
+    /// below it, with at least a 5-point gap.
     public const double ReferenceRenderWidth =
-        0.70 * NormalizedSignature.CanvasWidth;
+        0.735 * NormalizedSignature.CanvasWidth;
 
     /// How far above the shape score the overall may be lifted by the
     /// secondary terms. Keeps "agreeing but differently shaped" pairs low.
