@@ -137,8 +137,6 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
 
   Future<void> _openReplaceSheet(int slot) async {
     final CapturedSignature? current = _slot(slot);
-    final CapturedSignature? other = _slot(1 - slot);
-    final SignatureSource? blocked = other?.source;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -173,37 +171,33 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                   ),
                 ),
                 const SizedBox(height: 14),
-                // The other slot already owns a source — offering it again
-                // would put the same signature in both slots.
-                if (blocked != SignatureSource.drawn)
-                  _SheetOption(
-                    icon: Icons.draw_rounded,
-                    label: 'Draw signature',
-                    onTap: () => _startReplace(
-                      slot,
-                      SignatureSource.drawn,
-                      AppRoutes.drawSignature,
-                    ),
+                // Both slots always offer exactly the same three input
+                // methods — each save lands in its own slot (see
+                // SignatureSession.pendingSlot), so the same method can
+                // be picked for A and B without them colliding.
+                _SheetOption(
+                  icon: Icons.draw_rounded,
+                  label: 'Draw signature',
+                  onTap: () => _startReplace(
+                    slot,
+                    AppRoutes.drawSignature,
                   ),
-                if (blocked != SignatureSource.uploaded)
-                  _SheetOption(
-                    icon: Icons.upload_file_rounded,
-                    label: 'Upload signature',
-                    onTap: () => _startReplace(
-                      slot,
-                      SignatureSource.uploaded,
-                      AppRoutes.uploadSignature,
-                    ),
+                ),
+                _SheetOption(
+                  icon: Icons.upload_file_rounded,
+                  label: 'Upload signature',
+                  onTap: () => _startReplace(
+                    slot,
+                    AppRoutes.uploadSignature,
                   ),
-                if (blocked != SignatureSource.scanned)
-                  _SheetOption(
-                    icon: Icons.document_scanner_outlined,
-                    label: 'Scan with camera',
-                    onTap: () => _startReplace(
-                      slot,
-                      SignatureSource.scanned,
-                      AppRoutes.scanSignature,
-                    ),
+                ),
+                _SheetOption(
+                  icon: Icons.document_scanner_outlined,
+                  label: 'Scan with camera',
+                  onTap: () => _startReplace(
+                    slot,
+                    AppRoutes.scanSignature,
+                  ),
                   ),
                 if (current != null) ...[
                   const Divider(height: 28),
