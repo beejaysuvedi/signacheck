@@ -54,9 +54,10 @@ public sealed record QualityMetrics
 /// One image after the Step 3 pipeline. Mats are owned by this object.
 public sealed class NormalizedSignature : IDisposable
 {
-    /// Comparison canvas (wide, like a signature line). Fitted signatures
-    /// occupy at most 70% x 60% so a ±12° alignment rotation cannot clip
-    /// the strokes.
+    /// Comparison canvas (wide, like a signature line). The fit gives
+    /// every capture the same ink AREA and leaves enough room around it
+    /// that a ±12° alignment rotation plus a few pixels of shift cannot
+    /// clip the strokes off the edge.
     public const int CanvasWidth = 720;
     public const int CanvasHeight = 360;
 
@@ -97,10 +98,11 @@ public sealed class NormalizedSignature : IDisposable
 
 /// Step 3 — identical normalisation for both images:
 /// EXIF (done by [ImageLoader]) → alpha on white → background flattening →
-/// noise reduction → adaptive threshold with polarity detection →
-/// connected-component cleanup → contour crop → deskew → aspect-preserving
+/// noise reduction → canonical resample to [CanonicalInkRadius] →
+/// adaptive threshold with polarity detection →
+/// connected-component cleanup → contour crop → deskew → area-keyed
 /// fit (pad, don't stretch) → skeleton thinning. Stroke width is measured
-/// on the source-resolution mask, separately from the shape pipeline.
+/// at the canonical resolution and mapped back to source pixels.
 /// </summary>
 public sealed class SignatureNormalizer
 {
@@ -113,10 +115,28 @@ public sealed class SignatureNormalizer
     /// Capture tilt above this is a rotated scan, not handwriting slant.
     public const double DeskewThresholdDegrees = 25.0;
 
-    /// Ink-box height every image is resampled to before measurement
-    /// (see [ResampleToCanonical]). Equal to the ink height of the
-    /// reference real sample, so that capture keeps its exact rendering.
-    public const int CanonicalInkHeight = 456;
+    /// Root-mean-square ink radius (px) every image is resampled to
+    /// before measurement (see [ResampleToCanonical]) — measured on the
+    /// reference real sample.
+    ///
+    /// A radius, not the ink-box height and not the ink AREA: it is a
+    /// LENGTH, so a 2x scan measures exactly 2x, and it does not move
+    /// when a capture is rotated (a −7° copy of the reference reads
+    /// 223.6 against 223.7) — while the box height grows 455 → 507 and
+    /// the area is dragged around by how thick the threshold happens to
+    /// draw the strokes (the 2x scan reads 15% less ink, so the area
+    /// rule over-scaled it and cost G03 its shape score).
+    public const double CanonicalInkRadius = 224;
+
+    /// RMS ink radius the shared-canvas fit aims for: the reference
+    /// sample's radius at the scale it has always been rendered at, so
+    /// the fit keys off the same rotation-invariant measure as the
+    /// resample and every capture lands on the canvas at one scale.
+    public const double CanvasInkRadius = 106;
+
+    /// Rotation the canvas fit must survive: the alignment search in
+    /// [SignatureScorer] rotates a canvas by up to ±10° (+1° refinement).
+    private const double AlignmentRotationDegrees = 12.0;
 
     public NormalizedSignature Normalize(DecodedImage image)
     {
@@ -184,8 +204,9 @@ public sealed class SignatureNormalizer
 
         // The crop box comes from the *significant* components only, so a
         // few scanner specks at the frame edge cannot blow the crop up to
-        // the whole photo.
-        Rect padded = Pad(significantBox, width, height, 0.02);
+        // the whole photo. The frame here is the canonical-resolution
+        // frame (the mask's own space), not the source image.
+        Rect padded = Pad(significantBox, smooth.Width, smooth.Height, 0.02);
         Mat crop = SubMask(binary, padded);
 
         // --- deskew (only clearly rotated captures) ----------------------
@@ -264,28 +285,31 @@ public sealed class SignatureNormalizer
     /// more connected components and reads thicker strokes, which the
     /// scorer then mistakes for a different writing instrument or a
     /// broken-up signature (and a rotation changes the ink-box height,
-    /// which made the height-bound canvas fit render the two sides at
-    /// different scales). Every image is therefore resampled so its ink
-    /// box is [CanonicalInkHeight] tall before measurement runs — scale
-    /// and rotation copies of one signature then yield the same
-    /// measurements and render on the shared canvas at one common scale.
+    /// which made the height-bound resample and canvas fit render the two
+    /// sides at different scales). Every image is therefore resampled so
+    /// its ink has an RMS radius of [CanonicalInkRadius] before
+    /// measurement runs — scale and rotation copies of one signature then
+    /// yield the same measurements and render on the shared canvas at one
+    /// common scale.
     /// Returns the factor that maps canonical coordinates back to source
     /// coordinates (1 when no resample happened).
     private static double ResampleToCanonical(ref Mat smooth)
     {
-        // Pass-0 ink box at source resolution: the same component-cleaned
+        // Pass-0 ink at source resolution: the same component-cleaned
         // measurement every capture gets, so two captures of one
         // signature derive the same scale factor from it.
         using Mat probe = AdaptiveInkMask(smooth, 0, out _);
         double probeStroke = MeasureStrokeWidth(probe);
-        using Mat cleaned = CleanComponents(
-            probe, probeStroke, out _, out Rect box);
-        if (box.Height <= 0)
+        using Mat cleaned = CleanComponents(probe, probeStroke, out _, out _);
+        double radius = RmsRadius(cleaned);
+        if (radius <= 0)
         {
             return 1.0;
         }
 
-        double factor = CanonicalInkHeight / (double)box.Height;
+        // The radius is a length, so the factor is the plain ratio —
+        // no sqrt (that would be the area rule).
+        double factor = CanonicalInkRadius / radius;
         factor = Math.Clamp(factor, 1.0 / 32.0, 32.0);
         if (Math.Abs(factor - 1.0) <= 0.005)
         {
@@ -305,14 +329,33 @@ public sealed class SignatureNormalizer
     // Steps
     // -------------------------------------------------------------------------
 
-    /// Illumination estimate: downsample (thin strokes average away),
+    /// Illumination estimate: downsample until strokes are thinner than
+    /// the median window can see (thin strokes average away),
     /// median-filter, smooth, upsample. Cheap and stroke-proof — a
     /// full-resolution median big enough to ignore strokes would be far
     /// too slow.
+    ///
+    /// The divisor follows the stroke width because a fixed /8 stops
+    /// being stroke-proof as resolution climbs: on a 2x scan the strokes
+    /// are twice as wide in source pixels, survive the 9-px median and
+    /// bleed into the background — which [Flatten] then subtracts along
+    /// the strokes themselves, so the 2x capture read ~20% thinner
+    /// strokes than the original and fragmented into extra components.
+    /// At /16 the 2x scan's background is estimated at exactly the
+    /// reference's resolution and the mask becomes scale-equivariant
+    /// (verified by Step4EquivarianceProbeTests: without the flatten the
+    /// 2x side already matched the original on every measure).
     private static Mat EstimateBackground(Mat gray)
     {
-        int w = Math.Max(8, gray.Width / 8);
-        int h = Math.Max(8, gray.Height / 8);
+        double stroke = EstimateInkStroke(gray);
+        int divisor = 8;
+        while (divisor < 64 && stroke >= 4 * divisor)
+        {
+            divisor *= 2;
+        }
+
+        int w = Math.Max(8, gray.Width / divisor);
+        int h = Math.Max(8, gray.Height / divisor);
         using var small = new Mat();
         Cv2.Resize(gray, small, new Size(w, h), 0, 0, InterpolationFlags.Linear);
         using var filtered = new Mat();
@@ -321,6 +364,23 @@ public sealed class SignatureNormalizer
         Cv2.GaussianBlur(filtered, background, new Size(5, 5), 0);
         Cv2.Resize(background, background, gray.Size(), 0, 0, InterpolationFlags.Linear);
         return background;
+    }
+
+    /// Stroke width of the raw capture, measured before any background
+    /// estimate exists: Otsu splits the frame into two classes and the
+    /// signature is always the thinner of them — the minority class when
+    /// the ink is dark, the majority's complement when the capture is
+    /// light-on-dark — so the minimum of the two distance-transform
+    /// percentiles is the stroke either way.
+    private static double EstimateInkStroke(Mat gray)
+    {
+        using var bright = new Mat();
+        Cv2.Threshold(gray, bright, 0, 255, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        using var dark = new Mat();
+        Cv2.BitwiseNot(bright, dark);
+        double stroke = Math.Min(
+            MeasureStrokeWidth(bright), MeasureStrokeWidth(dark));
+        return Math.Clamp(stroke, 1, 4096);
     }
 
     /// Light ink on a dark surface reads as "background is the ink"
@@ -707,14 +767,33 @@ public sealed class SignatureNormalizer
         return output;
     }
 
-    /// Crops to the ink box, scales to fit 70% x 60% of the canvas and
-    /// centres it. Aspect is preserved — the mask is never stretched.
+    /// Scales the crop so its ink spans [CanvasInkRadius] — the same
+    /// rotation-invariant measure the resample keys off, so a rotated
+    /// copy (whose bounding box grows) renders at the same scale as the
+    /// original instead of shrinking next to it — then clamps that scale
+    /// so the box still fits the canvas once the alignment search has
+    /// rotated it by up to ±[AlignmentRotationDegrees] and shifted it by
+    /// a few pixels. Aspect is preserved, never stretched.
     private static Mat FitToCanvas(Mat deskewed, Rect inkBox)
     {
         using Mat ink = new Mat(deskewed, inkBox);
-        double scale = Math.Min(
-            NormalizedSignature.CanvasWidth * 0.70 / Math.Max(1, inkBox.Width),
-            NormalizedSignature.CanvasHeight * 0.60 / Math.Max(1, inkBox.Height));
+        double radius = RmsRadius(ink);
+        double scale = radius > 0 ? CanvasInkRadius / radius : 0;
+
+        double w = Math.Max(1, inkBox.Width);
+        double h = Math.Max(1, inkBox.Height);
+        double radians = AlignmentRotationDegrees * Math.PI / 180.0;
+        double cos = Math.Cos(radians);
+        double sin = Math.Sin(radians);
+
+        // Rotating the fitted box by ±12° grows it to
+        // (w·cos + h·sin) x (w·sin + h·cos); the margin absorbs the
+        // alignment translation (±5 px) and rounding.
+        const double margin = 8;
+        double fitW = (NormalizedSignature.CanvasWidth - 2 * margin) / (w * cos + h * sin);
+        double fitH = (NormalizedSignature.CanvasHeight - 2 * margin) / (w * sin + h * cos);
+        scale = Math.Min(scale, Math.Min(fitW, fitH));
+        scale = Math.Max(scale, 1.0 / 4096);
 
         int outW = Math.Max(1, (int)Math.Round(inkBox.Width * scale));
         int outH = Math.Max(1, (int)Math.Round(inkBox.Height * scale));
@@ -735,6 +814,57 @@ public sealed class SignatureNormalizer
         using Mat target = new Mat(canvas, new Rect(offX, offY, outW, outH));
         binaryResized.CopyTo(target);
         return canvas;
+    }
+
+    /// Root-mean-square distance of the ink pixels from their centroid:
+    /// a LENGTH, so it scales linearly with capture resolution and does
+    /// not move when a capture is rotated. Unlike the ink AREA it also
+    /// barely moves when a threshold draws the strokes thicker or
+    /// thinner — the stroke width cancels between the second moment and
+    /// the ink count, which is what makes it usable as the canonical
+    /// size measure.
+    private static double RmsRadius(Mat mask)
+    {
+        mask.GetArray(out byte[] pixels);
+        int cols = mask.Cols;
+
+        double sumX = 0;
+        double sumY = 0;
+        int count = 0;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            if (pixels[i] == 0)
+            {
+                continue;
+            }
+
+            sumX += i % cols;
+            sumY += i / cols;
+            count++;
+        }
+
+        if (count == 0)
+        {
+            return 0;
+        }
+
+        double cx = sumX / count;
+        double cy = sumY / count;
+
+        double sum = 0;
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            if (pixels[i] == 0)
+            {
+                continue;
+            }
+
+            double dx = (i % cols) - cx;
+            double dy = (i / cols) - cy;
+            sum += dx * dx + dy * dy;
+        }
+
+        return Math.Sqrt(sum / count);
     }
 
     private QualityMetrics Measure(
