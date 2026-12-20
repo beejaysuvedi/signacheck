@@ -27,9 +27,14 @@ Future<ComparisonResult> compareInBackground(
     Isolate.run(() => SignatureComparison.compare(bytesA, bytesB));
 
 /// Comparison screen: two signature slots (A and B) seeded from
-/// [SignatureSession], a replace sheet for recapturing either slot, and the
-/// main "Compare Signatures" action that runs the engine in a background
+/// [SignatureSession], a replace sheet that offers the same three input
+/// methods — draw, upload, scan — for either slot, and the main
+/// "Compare Signatures" action that runs the engine in a background
 /// isolate before pushing the results route.
+///
+/// Each slot keeps its own session capture ([SignatureSession.slotA] /
+/// [SignatureSession.slotB]), so choosing a method for one slot never
+/// overwrites the other.
 class ComparisonScreen extends StatefulWidget {
   const ComparisonScreen({super.key});
 
@@ -216,30 +221,27 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
     );
   }
 
-  Future<void> _startReplace(
-    int slot,
-    SignatureSource source,
-    String route,
-  ) async {
+  /// Pushes [route] with this slot marked as the capture's destination
+  /// ([SignatureSession.pendingSlot]). The capture screen stores its
+  /// result in that slot only, so saving into A never touches B — and
+  /// both slots may use the same input method. Backing out without
+  /// saving leaves the slot exactly as it was.
+  Future<void> _startReplace(int slot, String route) async {
     Navigator.of(context).pop(); // close the sheet
-    _replaceTarget = slot;
-    await Navigator.of(context).pushNamed(route);
+    SignatureSession.pendingSlot = slot;
+    try {
+      await Navigator.of(context).pushNamed(route);
+    } finally {
+      SignatureSession.pendingSlot = null;
+    }
     if (!mounted) return;
 
-    final CapturedSignature? captured = switch (source) {
-      SignatureSource.drawn => SignatureSession.drawn,
-      SignatureSource.uploaded => SignatureSession.uploaded,
-      SignatureSource.scanned => SignatureSession.scanned,
-    };
-    final int target = _replaceTarget;
-    _replaceTarget = -1;
-    if (captured == null || target < 0) return;
-
-    final CapturedSignature? other = _slot(1 - target);
-    if (other != null && other.source == captured.source) return;
+    final CapturedSignature? captured =
+        slot == 0 ? SignatureSession.slotA : SignatureSession.slotB;
+    if (captured == null) return;
 
     setState(() {
-      if (target == 0) {
+      if (slot == 0) {
         _slotA = captured;
       } else {
         _slotB = captured;
@@ -259,6 +261,11 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         SignatureSession.scanned = null;
       case null:
         break;
+    }
+    if (slot == 0) {
+      SignatureSession.slotA = null;
+    } else {
+      SignatureSession.slotB = null;
     }
     setState(() {
       if (slot == 0) {
