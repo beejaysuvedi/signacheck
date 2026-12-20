@@ -198,7 +198,7 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                     slot,
                     AppRoutes.scanSignature,
                   ),
-                  ),
+                ),
                 if (current != null) ...[
                   const Divider(height: 28),
                   _SheetOption(
