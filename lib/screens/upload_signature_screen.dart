@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/captured_signature.dart';
+import '../services/signature_processor.dart';
 import '../services/signature_session.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
@@ -91,20 +92,35 @@ class _UploadSignatureScreenState extends State<UploadSignatureScreen> {
       _bytes = null;
       _sourceLabel = null;
     });
-    SignatureSession.uploaded = null;
+    SignatureSession.clear(SignatureSource.uploaded);
   }
 
   void _useSignature() {
     final Uint8List? bytes = _bytes;
     if (bytes == null) return;
 
-    SignatureSession.uploaded = CapturedSignature(
-      bytes: bytes,
-      source: SignatureSource.uploaded,
-      capturedAt: DateTime.now(),
+    SignatureSession.capture(
+      CapturedSignature(
+        bytes: _enhance(bytes),
+        source: SignatureSource.uploaded,
+        capturedAt: DateTime.now(),
+      ),
     );
     _showMessage('Signature saved');
     Navigator.of(context).maybePop();
+  }
+
+  /// Gallery images reach the comparison as the same enhanced PNG a
+  /// camera scan produces: [SignatureProcessor.process] bakes the EXIF
+  /// orientation, stretches the paper to white and trims the margins —
+  /// one shared photo pipeline for both capture routes. Files the
+  /// pipeline cannot read keep their original bytes, exactly as before.
+  Uint8List _enhance(Uint8List bytes) {
+    try {
+      return SignatureProcessor.process(bytes).png;
+    } catch (_) {
+      return bytes;
+    }
   }
 
   void _showMessage(String text) {
