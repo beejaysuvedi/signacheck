@@ -1,10 +1,11 @@
 import 'dart:isolate';
-import 'dart:typed_data';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../models/captured_signature.dart';
+import '../services/camera_crop.dart';
 import '../services/signature_processor.dart';
 import '../services/signature_session.dart';
 import '../theme/app_colors.dart';
@@ -12,9 +13,10 @@ import '../widgets/buttons.dart';
 import '../widgets/signature_preview_card.dart';
 import '../widgets/status_chip.dart';
 
-/// Scan Signature screen: live camera with a framing guide, photo
-/// capture, adjustable crop quad, background/contrast enhancement, then
-/// hand the cleaned signature to [SignatureSession].
+/// Scan Signature screen: live camera with a framing guide that decides
+/// the crop, photo capture, a review of the cropped region, an optional
+/// adjustable crop quad, background/contrast enhancement, then hand the
+/// cleaned signature to [SignatureSession].
 class CameraSignatureScreen extends StatefulWidget {
   const CameraSignatureScreen({super.key});
 
@@ -22,7 +24,7 @@ class CameraSignatureScreen extends StatefulWidget {
   State<CameraSignatureScreen> createState() => _CameraSignatureScreenState();
 }
 
-enum _Stage { starting, permissionDenied, failed, live, editing, processing, preview }
+enum _Stage { starting, permissionDenied, failed, live, review, editing, processing, preview }
 
 class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
   CameraController? _controller;
@@ -32,11 +34,25 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
   bool _busy = false;
   bool _flashOn = false;
 
+  /// The whole upright photo, kept as captured so the editor can re-crop
+  /// from it; never overwritten by the crop.
   Uint8List? _photo;
   int _photoW = 0;
   int _photoH = 0;
+
+  /// The guide's cut of [_photo] — a separate copy, so the original stays
+  /// intact while the cropped region is processed and compared.
+  Uint8List? _cropped;
+  int _cropW = 0;
+  int _cropH = 0;
+
   SignatureQuad _quad = const SignatureQuad.full();
   ProcessedCapture? _processed;
+
+  /// The live preview widget itself; the guide is painted inside it and
+  /// measured from it, so preview scaling, letterboxing and the plugin's
+  /// own rotation are part of the measurement.
+  final GlobalKey _previewKey = GlobalKey();
 
   // -------------------------------------------------------------------------
   // Camera lifecycle
@@ -116,27 +132,58 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
   Future<void> _capture() async {
     final CameraController? controller = _controller;
     if (controller == null || _busy || _stage != _Stage.live) return;
-    setState(() => _busy = true);
 
+    // Measure the guide from the very widget it is painted in, before the
+    // shutter fires. Preview scaling, letterboxing and the plugin's own
+    // rotation are already part of that measurement, so the rectangle the
+    // user framed is the rectangle that gets cropped.
+    final Size? previewSize = _previewSize();
+    if (previewSize == null) {
+      _showMessage('The camera preview is not ready yet. Please try again.');
+      return;
+    }
+    final CropBox guide = guideFrame(previewSize.width, previewSize.height);
+
+    setState(() => _busy = true);
     try {
       final XFile file = await controller.takePicture();
       final Uint8List raw = await file.readAsBytes();
       if (raw.isEmpty) {
         throw const FormatException('empty capture');
       }
-      // One isolate round-trip: bake EXIF orientation and measure, so the
-      // editor, the crop quad and the processor all see the same upright
-      // photo.
-      final ({Uint8List bytes, int width, int height}) prepared =
-          await _prepareCapture(raw);
+      // One isolate round-trip: bake EXIF orientation, stand the capture
+      // upright if it came back on its side, measure, and cut the framed
+      // region out of the full-resolution photo.
+      final ({
+        Uint8List photo,
+        int photoWidth,
+        int photoHeight,
+        Uint8List crop,
+        int cropWidth,
+        int cropHeight,
+      }) prepared = await _cropCapture(
+        raw,
+        guide,
+        previewSize.width,
+        previewSize.height,
+        _captureRotation(controller),
+      );
       if (!mounted) return;
       setState(() {
-        _photo = prepared.bytes;
-        _photoW = prepared.width;
-        _photoH = prepared.height;
-        _quad = const SignatureQuad.full();
+        _photo = prepared.photo;
+        _photoW = prepared.photoWidth;
+        _photoH = prepared.photoHeight;
+        _cropped = prepared.crop;
+        _cropW = prepared.cropWidth;
+        _cropH = prepared.cropHeight;
+        _quad = _quadFromGuide(
+          guide,
+          previewSize,
+          prepared.photoWidth,
+          prepared.photoHeight,
+        );
         _processed = null;
-        _stage = _Stage.editing;
+        _stage = _Stage.review;
       });
     } on FormatException {
       if (!mounted) return;
@@ -151,6 +198,57 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  /// Size of the live preview widget — the coordinate space the guide is
+  /// drawn in. Null until it has been laid out.
+  Size? _previewSize() {
+    final RenderObject? render = _previewKey.currentContext?.findRenderObject();
+    if (render is! RenderBox || !render.attached || !render.hasSize) {
+      return null;
+    }
+    return render.size;
+  }
+
+  /// The guide as a normalized quad over the upright photo, so the crop
+  /// editor opens on exactly the region that was captured and can be
+  /// widened or narrowed from there.
+  SignatureQuad _quadFromGuide(
+    CropBox guide,
+    Size previewSize,
+    int photoWidth,
+    int photoHeight,
+  ) {
+    final CropBox box = photoCropRect(
+      guide: guide,
+      previewWidth: previewSize.width,
+      previewHeight: previewSize.height,
+      imageWidth: photoWidth,
+      imageHeight: photoHeight,
+    );
+    final double u0 = photoWidth > 0 ? box.left / photoWidth : 0;
+    final double v0 = photoHeight > 0 ? box.top / photoHeight : 0;
+    final double u1 = photoWidth > 0 ? box.right / photoWidth : 1;
+    final double v1 = photoHeight > 0 ? box.bottom / photoHeight : 1;
+    return SignatureQuad(
+      topLeft: QuadPoint(u0, v0),
+      topRight: QuadPoint(u1, v0),
+      bottomRight: QuadPoint(u1, v1),
+      bottomLeft: QuadPoint(u0, v1),
+    );
+  }
+
+  /// Sensor-based correction for a capture that came back on its side —
+  /// see [captureRotationDegrees]. Zero when the photo's own EXIF
+  /// orientation already puts it upright.
+  int _captureRotation(CameraController controller) => captureRotationDegrees(
+    sensorOrientation: controller.description.sensorOrientation,
+    deviceOrientationDegrees: switch (controller.value.deviceOrientation) {
+      DeviceOrientation.portraitUp => 0,
+      DeviceOrientation.landscapeLeft => 90,
+      DeviceOrientation.portraitDown => 180,
+      DeviceOrientation.landscapeRight => 270,
+    },
+  );
 
   Future<void> _rotate() => _applyTransform(rotationDegrees: 90);
 
@@ -197,20 +295,38 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
     setState(() => _quad = const SignatureQuad.full());
   }
 
-  Future<void> _process() async {
+  /// Accept the framed crop: only the region inside the guide is
+  /// processed, the rest of the photo is never looked at.
+  Future<void> _acceptCrop() async {
+    final Uint8List? cropped = _cropped;
+    if (cropped == null) return;
+    await _process(cropped, const SignatureQuad.full(), _Stage.review);
+  }
+
+  /// Process the photo currently under edit — the whole capture with the
+  /// adjustable quad on top of it.
+  Future<void> _processEditedPhoto() async {
     final Uint8List? photo = _photo;
-    if (photo == null || _busy) return;
-    final SignatureQuad quad = _quad;
+    if (photo == null) return;
+    await _process(photo, _quad, _Stage.editing);
+  }
+
+  Future<void> _process(
+    Uint8List bytes,
+    SignatureQuad quad,
+    _Stage failedStage,
+  ) async {
+    if (_busy) return;
     setState(() {
       _busy = true;
       _stage = _Stage.processing;
     });
 
     try {
-      final ProcessedCapture result = await _processPhoto(photo, quad);
+      final ProcessedCapture result = await _processPhoto(bytes, quad);
       if (!mounted) return;
       if (!result.hasInk) {
-        setState(() => _stage = _Stage.editing);
+        setState(() => _stage = failedStage);
         _showMessage(
           'No signature found in the photo. Move closer or brighten the '
           'lighting, then try again.',
@@ -223,11 +339,11 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
       });
     } on FormatException {
       if (!mounted) return;
-      setState(() => _stage = _Stage.editing);
+      setState(() => _stage = failedStage);
       _showMessage('That photo could not be read. Please retake it.');
     } catch (_) {
       if (!mounted) return;
-      setState(() => _stage = _Stage.editing);
+      setState(() => _stage = failedStage);
       _showMessage('Something went wrong while processing. Please try again.');
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -253,6 +369,9 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
       _photo = null;
       _photoW = 0;
       _photoH = 0;
+      _cropped = null;
+      _cropW = 0;
+      _cropH = 0;
       _quad = const SignatureQuad.full();
       _flashOn = false;
       _stage = _Stage.live;
@@ -375,6 +494,8 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
         );
       case _Stage.live:
         return _buildLiveView();
+      case _Stage.review:
+        return _buildReview();
       case _Stage.editing:
         return _buildEditor();
       case _Stage.processing:
@@ -416,6 +537,7 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
 
   Widget _topBar({required bool showFlash}) {
     final String title = switch (_stage) {
+      _Stage.review => 'Check Crop',
       _Stage.editing || _Stage.processing => 'Adjust Crop',
       _ => 'Scan Signature',
     };
@@ -470,8 +592,17 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
             fit: StackFit.expand,
             children: [
               const ColoredBox(color: Colors.black),
-              Center(child: CameraPreview(controller)),
-              const Positioned.fill(child: CustomPaint(painter: _GuidePainter())),
+              // The guide is painted *inside* the preview widget, in the
+              // preview's own coordinates: whatever scaling, letterboxing
+              // or rotation the plugin applies, the rectangle on screen is
+              // the rectangle the capture path measures and crops.
+              Center(
+                child: CameraPreview(
+                  controller,
+                  key: _previewKey,
+                  child: const CustomPaint(painter: _GuidePainter()),
+                ),
+              ),
             ],
           ),
         ),
@@ -510,6 +641,144 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
                     ),
                   ),
                 ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Cropped result: accept the framed region or retake
+  // -------------------------------------------------------------------------
+
+  Widget _buildReview() {
+    final Uint8List? photo = _photo;
+    final Uint8List? cropped = _cropped;
+    if (photo == null ||
+        cropped == null ||
+        _photoW == 0 ||
+        _photoH == 0 ||
+        _cropW == 0 ||
+        _cropH == 0) {
+      return const SizedBox.shrink();
+    }
+
+    const TextStyle caption = TextStyle(
+      fontSize: 12,
+      letterSpacing: 0.2,
+      color: AppColors.onDarkTextFaint,
+    );
+
+    return Column(
+      children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(24, 8, 24, 0),
+          child: Text(
+            'Only the framed area was saved. Check the crop, then accept '
+            'it or retake the photo.',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13, color: AppColors.onDarkTextMuted),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Column(
+              children: [
+                const Text('ORIGINAL PHOTO · FRAMED AREA', style: caption),
+                const SizedBox(height: 6),
+                Expanded(
+                  flex: 4,
+                  child: Center(
+                    // A repaint boundary so a test can lift exactly what
+                    // the user sees — photo plus framed rectangle — out of
+                    // the widget tree.
+                    child: RepaintBoundary(
+                      key: const ValueKey('original-with-guide'),
+                      child: AspectRatio(
+                        aspectRatio: _photoW / _photoH,
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Image.memory(
+                              photo,
+                              fit: BoxFit.fill,
+                              errorBuilder: (_, _, _) => const ColoredBox(
+                                color: Colors.black12,
+                              ),
+                            ),
+                            CustomPaint(painter: _QuadPainter(_quad)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 14),
+                const Text('CROPPED RESULT', style: caption),
+                const SizedBox(height: 6),
+                Expanded(
+                  flex: 5,
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: _cropW / _cropH,
+                      child: Image.memory(
+                        cropped,
+                        fit: BoxFit.contain,
+                        key: const ValueKey('cropped-preview'),
+                        errorBuilder: (_, _, _) => const ColoredBox(
+                          color: Colors.black12,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '$_cropW × $_cropH px',
+                  key: const ValueKey('cropped-dimensions'),
+                  style: caption,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: SecondaryButton(
+                      key: const ValueKey('retake-from-review'),
+                      label: 'Retake photo',
+                      icon: Icons.photo_camera_outlined,
+                      onPressed: _busy ? null : _retake,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: SecondaryButton(
+                      key: const ValueKey('adjust-crop'),
+                      label: 'Adjust crop',
+                      icon: Icons.crop_rounded,
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() => _stage = _Stage.editing),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              PrimaryButton(
+                key: const ValueKey('accept-crop'),
+                label: 'Process signature',
+                icon: Icons.auto_fix_high_rounded,
+                onPressed: _busy ? null : _acceptCrop,
               ),
             ],
           ),
@@ -636,7 +905,7 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
                       key: const ValueKey('process-signature'),
                       label: 'Process signature',
                       icon: Icons.auto_fix_high_rounded,
-                      onPressed: _busy ? null : _process,
+                      onPressed: _busy ? null : _processEditedPhoto,
                     ),
                   ),
                 ],
@@ -936,18 +1205,16 @@ class _StatusView extends StatelessWidget {
 
 /// Dimmed live preview with a signature frame, corner brackets and a
 /// faint baseline so the user knows where the signature should sit.
+///
+/// The frame itself comes from [guideFrame] — the very same function the
+/// capture path measures — so the painted rectangle and the cropped
+/// rectangle can never drift apart.
 class _GuidePainter extends CustomPainter {
   const _GuidePainter();
 
-  Rect _frame(Size size) {
-    final double width = size.width * 0.86;
-    final double height = width / 3.1;
-    return Rect.fromLTWH(
-      (size.width - width) / 2,
-      size.height * 0.40 - height / 2,
-      width,
-      height,
-    );
+  static Rect _frame(Size size) {
+    final CropBox box = guideFrame(size.width, size.height);
+    return Rect.fromLTRB(box.left, box.top, box.right, box.bottom);
   }
 
   @override
@@ -1067,15 +1334,36 @@ class _QuadPainter extends CustomPainter {
 // futures) cannot be sent across an isolate port.
 // ---------------------------------------------------------------------------
 
-/// Bakes EXIF orientation (when present) and measures the upright size
-/// in a single isolate round-trip.
-Future<({Uint8List bytes, int width, int height})> _prepareCapture(
+/// Bakes EXIF orientation (when present), stands an untagged capture
+/// upright, measures it and cuts the framed region out of the
+/// full-resolution photo — a single isolate round-trip for both the
+/// untouched photo and the cropped copy.
+Future<
+  ({
+    Uint8List photo,
+    int photoWidth,
+    int photoHeight,
+    Uint8List crop,
+    int cropWidth,
+    int cropHeight,
+  })
+>
+_cropCapture(
   Uint8List bytes,
-) => Isolate.run(() {
-  final Uint8List baked = SignatureProcessor.transform(bytes);
-  final ({int width, int height}) dims = SignatureProcessor.dimensions(baked);
-  return (bytes: baked, width: dims.width, height: dims.height);
-});
+  CropBox guide,
+  double previewWidth,
+  double previewHeight,
+  int rotationDegrees,
+) =>
+    Isolate.run(
+      () => SignatureProcessor.cropToGuide(
+        bytes,
+        guide: guide,
+        previewWidth: previewWidth,
+        previewHeight: previewHeight,
+        rotationDegrees: rotationDegrees,
+      ),
+    );
 
 Future<Uint8List> _transformPhoto(
   Uint8List bytes, {

@@ -23,20 +23,19 @@ public class Step4InkAreaProbeTests
             {
                 using DecodedImage decoded = ImageLoader.Load(bytes);
                 (long inkPx, Rect box, double rms) = Probe(decoded.Gray);
-                // factorH / factorA = the rules the radius rule replaced
-                // (reference ink-box height 456, reference ink area
-                // 36000), kept here to show what each would have done.
+                // factorH / factorA / factorR = the three canonical size
+                // rules, with the constants spelled out so this probe
+                // still runs against a stashed baseline for comparison.
                 const int oldCanonicalHeight = 456;
                 const long oldCanonicalArea = 36000;
+                const double radiusRule = 224;
                 double factorH = box.Height > 0
                     ? oldCanonicalHeight / (double)box.Height
                     : 0;
                 double factorA = inkPx > 0
                     ? Math.Sqrt(oldCanonicalArea / (double)inkPx)
                     : 0;
-                double factorR = rms > 0
-                    ? SignatureNormalizer.CanonicalInkRadius / rms
-                    : 0;
+                double factorR = rms > 0 ? radiusRule / rms : 0;
                 sb.AppendLine(
                     $"{id,-5} {side}    | {decoded.Gray.Width,4}x{decoded.Gray.Height,-4} | " +
                     $"{box.Width,4}x{box.Height,-4} | {inkPx,6} | {rms,5:F1} | {factorH,7:F3} | " +

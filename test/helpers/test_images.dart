@@ -32,6 +32,50 @@ Uint8List buildStrokePhoto({int width = 320, int height = 200}) {
   return Uint8List.fromList(img.encodePng(image));
 }
 
+/// White photo carrying a dark stroke across the middle (the signature,
+/// which sits *inside* the scan guide) plus a dark marker block in each
+/// corner (well *outside* it).
+///
+/// Cropping to the guide must keep the stroke and lose every marker —
+/// that is what "only the framed area was saved" means in pixels.
+Uint8List buildMarkedPhoto({int width = 640, int height = 480}) {
+  final img.Image image = img.Image(width: width, height: height);
+  for (int y = 0; y < height; y++) {
+    for (int x = 0; x < width; x++) {
+      image.setPixelRgba(x, y, 255, 255, 255, 255);
+    }
+  }
+
+  // Signature stroke through the middle.
+  for (int x = width ~/ 4; x < width - width ~/ 4; x++) {
+    final int centerY = height ~/ 2 + (math.sin(x / 14) * 12).round();
+    for (int t = -3; t <= 3; t++) {
+      image.setPixelRgba(x, centerY + t, 25, 30, 40, 255);
+    }
+  }
+
+  // Corner markers: small blocks, well outside a centred guide on every
+  // preview shape the tests use (the guide never starts before ~7% of the
+  // width, markers stop at 5%).
+  final int size = math.max(8, math.min(width, height) ~/ 20);
+  const List<(int, int)> corners = <(int, int)>[
+    (0, 0),
+    (1, 0),
+    (0, 1),
+    (1, 1),
+  ];
+  for (final (int cx, int cy) in corners) {
+    final int x0 = cx == 0 ? 0 : width - size;
+    final int y0 = cy == 0 ? 0 : height - size;
+    for (int y = y0; y < y0 + size; y++) {
+      for (int x = x0; x < x0 + size; x++) {
+        image.setPixelRgba(x, y, 25, 30, 40, 255);
+      }
+    }
+  }
+  return Uint8List.fromList(img.encodePng(image));
+}
+
 /// All-white photo with nothing to scan.
 Uint8List buildBlankPhoto({int width = 160, int height = 120}) {
   final img.Image image = img.Image(width: width, height: height);

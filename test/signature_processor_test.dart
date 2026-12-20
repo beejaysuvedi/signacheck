@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
+import 'package:signacheck/services/camera_crop.dart';
 import 'package:signacheck/services/signature_processor.dart';
 
 import 'helpers/test_images.dart';
@@ -188,4 +189,250 @@ void main() {
       expect(SignatureProcessor.transform(photo), same(photo));
     });
   });
+
+  group('SignatureProcessor.cropToGuide', () {
+    // Helper: darkest pixel in a region (255 when the region is white).
+    int darkest(img.Image image, {int inset = 0}) {
+      int min = 255;
+      for (int y = inset; y < image.height - inset; y++) {
+        for (int x = inset; x < image.width - inset; x++) {
+          final int v = image.getPixel(x, y).r.toInt();
+          if (v < min) min = v;
+        }
+      }
+      return min;
+    }
+
+    // Helper: darkest pixel in one of the four corner blocks.
+    int darkestCorner(img.Image image, {required int x0, required int y0}) {
+      int min = 255;
+      for (int y = y0; y < y0 + 24 && y < image.height; y++) {
+        for (int x = x0; x < x0 + 24 && x < image.width; x++) {
+          final int v = image.getPixel(x, y).r.toInt();
+          if (v < min) min = v;
+        }
+      }
+      return min;
+    }
+
+    test('keeps only the framed region and leaves the photo untouched', () {
+      final Uint8List photo = buildMarkedPhoto(); // 640x480
+      const double previewWidth = 640;
+      const double previewHeight = 480;
+      final CropBox guide = guideFrame(previewWidth, previewHeight);
+
+      final ({
+        Uint8List photo,
+        int photoWidth,
+        int photoHeight,
+        Uint8List crop,
+        int cropWidth,
+        int cropHeight,
+      }) result = SignatureProcessor.cropToGuide(
+        photo,
+        guide: guide,
+        previewWidth: previewWidth,
+        previewHeight: previewHeight,
+      );
+
+      // The original is preserved whole — the crop is a separate copy.
+      final img.Image full = decode(result.photo);
+      expect(full.width, 640);
+      expect(full.height, 480);
+      expect(
+        darkestCorner(full, x0: 0, y0: 0),
+        lessThan(100),
+        reason: 'the original must keep its corner marker',
+      );
+
+      // The crop is exactly the guide's rectangle, scaled uniformly.
+      final CropBox box = photoCropRect(
+        guide: guide,
+        previewWidth: previewWidth,
+        previewHeight: previewHeight,
+        imageWidth: 640,
+        imageHeight: 480,
+      );
+      final ({int left, int top, int width, int height}) px = cropPixels(
+        box,
+        640,
+        480,
+      );
+      expect(result.cropWidth, px.width);
+      expect(result.cropHeight, px.height);
+      expect(result.cropWidth, greaterThan(0));
+      expect(result.cropHeight, greaterThan(0));
+
+      // Signature kept (dark ink in the middle)...
+      final img.Image cut = decode(result.crop);
+      expect(cut.width, result.cropWidth);
+      expect(cut.height, result.cropHeight);
+      expect(darkest(cut, inset: 4), lessThan(100));
+
+      // ...corner markers gone: every crop corner is clean paper.
+      expect(darkestCorner(cut, x0: 0, y0: 0), greaterThan(200));
+      expect(darkestCorner(cut, x0: cut.width - 24, y0: 0), greaterThan(200));
+      expect(darkestCorner(cut, x0: 0, y0: cut.height - 24), greaterThan(200));
+      expect(
+        darkestCorner(cut, x0: cut.width - 24, y0: cut.height - 24),
+        greaterThan(200),
+      );
+    });
+
+    test('portrait preview and landscape photo crop without distortion', () {
+      // The preview is taller than the photo: aspect reconciliation must
+      // scale both axes by the same factor, so the crop keeps the guide's
+      // shape instead of stretching it.
+      const double previewWidth = 390;
+      const double previewHeight = 600;
+      final CropBox guide = guideFrame(previewWidth, previewHeight);
+
+      const List<(int, int)> photos = <(int, int)>[
+        (640, 480),
+        (4000, 3000),
+        (1080, 1920),
+        (1920, 1080),
+      ];
+      for (final (int iw, int ih) in photos) {
+        final Uint8List photo = buildMarkedPhoto(width: iw, height: ih);
+        final ({
+          Uint8List photo,
+          int photoWidth,
+          int photoHeight,
+          Uint8List crop,
+          int cropWidth,
+          int cropHeight,
+        }) result = SignatureProcessor.cropToGuide(
+          photo,
+          guide: guide,
+          previewWidth: previewWidth,
+          previewHeight: previewHeight,
+        );
+        final String where = 'photo ${iw}x$ih';
+
+        expect(result.photoWidth, iw, reason: where);
+        expect(result.photoHeight, ih, reason: where);
+
+        // Inside the photo...
+        expect(result.cropWidth, greaterThan(0), reason: where);
+        expect(result.cropHeight, greaterThan(0), reason: where);
+        expect(result.cropWidth, lessThanOrEqualTo(iw), reason: where);
+        expect(result.cropHeight, lessThanOrEqualTo(ih), reason: where);
+
+        // ...and the guide scaled by photo/preview on both axes, so the
+        // proportions of the framed region survive the crop.
+        final double scale = iw / previewWidth;
+        expect(
+          result.cropWidth,
+          closeTo(guide.width * scale, 3),
+          reason: where,
+        );
+        expect(
+          result.cropHeight,
+          closeTo(guide.height * scale, 3),
+          reason: where,
+        );
+        expect(
+          result.cropWidth / result.cropHeight,
+          closeTo(guide.width / guide.height, 0.05),
+          reason: where,
+        );
+      }
+    });
+
+    test('EXIF orientation is baked before the crop is measured', () {
+      // Landscape sensor data tagged as "rotate 90 to display upright":
+      // the crop must be measured on the upright (portrait) image.
+      final Uint8List tagged = _buildExifPhoto(640, 480, orientation: 6);
+      final CropBox guide = guideFrame(390, 600);
+
+      final ({
+        Uint8List photo,
+        int photoWidth,
+        int photoHeight,
+        Uint8List crop,
+        int cropWidth,
+        int cropHeight,
+      }) result = SignatureProcessor.cropToGuide(
+        tagged,
+        guide: guide,
+        previewWidth: 390,
+        previewHeight: 600,
+      );
+
+      expect(result.photoWidth, 480); // rotated upright
+      expect(result.photoHeight, 640);
+      expect(result.cropWidth, lessThanOrEqualTo(480));
+      expect(result.cropHeight, lessThanOrEqualTo(640));
+      expect(decode(result.crop).width, result.cropWidth);
+      expect(decode(result.crop).height, result.cropHeight);
+    });
+
+    test('a capture on its side is rotated before cropping', () {
+      // Untagged landscape JPEG against a portrait preview: the guard
+      // stands it up first, so the crop is measured on the upright image.
+      final Uint8List photo = buildMarkedPhoto(width: 640, height: 480);
+      const double previewWidth = 390;
+      const double previewHeight = 600;
+
+      final ({
+        Uint8List photo,
+        int photoWidth,
+        int photoHeight,
+        Uint8List crop,
+        int cropWidth,
+        int cropHeight,
+      }) rotated = SignatureProcessor.cropToGuide(
+        photo,
+        guide: guideFrame(previewWidth, previewHeight),
+        previewWidth: previewWidth,
+        previewHeight: previewHeight,
+        rotationDegrees: 90,
+      );
+      expect(rotated.photoWidth, 480);
+      expect(rotated.photoHeight, 640);
+      expect(rotated.cropWidth, lessThanOrEqualTo(480));
+      expect(rotated.cropHeight, lessThanOrEqualTo(640));
+
+      // Same photo, same rotation offered, but the preview and the photo
+      // already agree: no rotation may happen (correct EXIF wins).
+      final ({
+        Uint8List photo,
+        int photoWidth,
+        int photoHeight,
+        Uint8List crop,
+        int cropWidth,
+        int cropHeight,
+      }) untouched = SignatureProcessor.cropToGuide(
+        photo,
+        guide: guideFrame(640, 480),
+        previewWidth: 640,
+        previewHeight: 480,
+        rotationDegrees: 90,
+      );
+      expect(untouched.photoWidth, 640);
+      expect(untouched.photoHeight, 480);
+    });
+
+    test('unreadable bytes raise FormatException', () {
+      expect(
+        () => SignatureProcessor.cropToGuide(
+          Uint8List.fromList(<int>[1, 2, 3]),
+          guide: guideFrame(390, 600),
+          previewWidth: 390,
+          previewHeight: 600,
+        ),
+        throwsFormatException,
+      );
+    });
+  });
+}
+
+/// A marked photo encoded as JPEG with an EXIF [orientation] tag, the way
+/// a camera that rotates its output writes it.
+Uint8List _buildExifPhoto(int width, int height, {required int orientation}) {
+  final Uint8List png = buildMarkedPhoto(width: width, height: height);
+  final img.Image image = img.decodeImage(png)!;
+  image.exif.imageIfd.orientation = orientation;
+  return Uint8List.fromList(img.JpegEncoder(quality: 92).encode(image));
 }

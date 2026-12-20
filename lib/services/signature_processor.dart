@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import 'camera_crop.dart';
+
 /// One corner of a crop region, normalized to 0..1 of the photo.
 class QuadPoint {
   const QuadPoint(this.x, this.y);
@@ -125,6 +127,90 @@ class SignatureProcessor {
       image = img.copyRotate(image, angle: rotationDegrees);
     }
     return Uint8List.fromList(img.encodePng(image));
+  }
+
+  /// Bakes EXIF orientation, stands an untagged capture upright and cuts
+  /// the region the framing guide covered out of the full-resolution
+  /// photo — the whole thing in a single decode and a single encode.
+  ///
+  /// [guide] is the framing rectangle in camera-preview coordinates and
+  /// [previewWidth]/[previewHeight] the size of the preview it was drawn
+  /// in (see `camera_crop.dart` for how the three coordinate spaces are
+  /// reconciled). [rotationDegrees] is the sensor-based correction to
+  /// apply when the capture comes back on its side; it is ignored unless
+  /// the photo really is rotated next to the preview, so a correct EXIF
+  /// orientation is never overridden.
+  ///
+  /// Returns the whole upright photo — untouched, for the editor to
+  /// re-crop from — and the cropped copy. The crop is a plain rectangular
+  /// cut: no rescaling, no resampling and no second compression of the
+  /// pixels that are kept.
+  static ({
+    Uint8List photo,
+    int photoWidth,
+    int photoHeight,
+    Uint8List crop,
+    int cropWidth,
+    int cropHeight,
+  })
+  cropToGuide(
+    Uint8List bytes, {
+    required CropBox guide,
+    required double previewWidth,
+    required double previewHeight,
+    int rotationDegrees = 0,
+  }) {
+    final img.Image upright = _decodeUpright(bytes);
+
+    img.Image image = upright;
+    if (rotationDegrees % 360 != 0 &&
+        captureLooksRotated(
+          previewAspect: previewWidth / previewHeight,
+          photoAspect: upright.width / upright.height,
+        )) {
+      image = img.copyRotate(upright, angle: rotationDegrees % 360);
+    }
+
+    final CropBox box = photoCropRect(
+      guide: guide,
+      previewWidth: previewWidth,
+      previewHeight: previewHeight,
+      imageWidth: image.width,
+      imageHeight: image.height,
+    );
+    final ({int left, int top, int width, int height}) pixels = cropPixels(
+      box,
+      image.width,
+      image.height,
+    );
+
+    final Uint8List photoBytes = Uint8List.fromList(img.encodePng(image));
+    final bool wholePhoto =
+        pixels.left == 0 &&
+        pixels.top == 0 &&
+        pixels.width == image.width &&
+        pixels.height == image.height;
+
+    return (
+      photo: photoBytes,
+      photoWidth: image.width,
+      photoHeight: image.height,
+      crop: wholePhoto
+          ? photoBytes
+          : Uint8List.fromList(
+              img.encodePng(
+                img.copyCrop(
+                  image,
+                  x: pixels.left,
+                  y: pixels.top,
+                  width: pixels.width,
+                  height: pixels.height,
+                ),
+              ),
+            ),
+      cropWidth: pixels.width,
+      cropHeight: pixels.height,
+    );
   }
 
   /// Runs the full enhancement pipeline over a captured photo.

@@ -75,13 +75,21 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('camera-shutter')));
     await settle(tester);
 
-    // Editor shows the captured photo with crop handles.
-    expect(find.byKey(const ValueKey('photo-under-edit')), findsOneWidget);
-    expect(find.byKey(const ValueKey('quad-handle-0')), findsOneWidget);
-    expect(find.byKey(const ValueKey('quad-handle-3')), findsOneWidget);
-    expect(find.text('Adjust Crop'), findsOneWidget);
+    // Review shows the original photo with the framed rectangle on top
+    // and the cropped region underneath it.
+    expect(find.byKey(const ValueKey('original-with-guide')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cropped-preview')), findsOneWidget);
+    expect(find.text('Check Crop'), findsOneWidget);
+    expect(find.byKey(const ValueKey('accept-crop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('adjust-crop')), findsOneWidget);
+    expect(find.byKey(const ValueKey('retake-from-review')), findsOneWidget);
+    expect(find.text('CROPPED RESULT'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('cropped-dimensions')),
+      findsOneWidget,
+    );
 
-    await tester.tap(find.byKey(const ValueKey('process-signature')));
+    await tester.tap(find.byKey(const ValueKey('accept-crop')));
     await settle(tester);
 
     // Enhanced result preview.
@@ -97,6 +105,56 @@ void main() {
     expect(fake.takePictureCalls, 1);
 
     SignatureSession.reset();
+  });
+
+  testWidgets('Review: adjust crop opens the editor on the whole photo',
+      (tester) async {
+    await pumpAtPhoneSize(tester);
+    installFake(takePictureBytes: buildStrokePhoto());
+    await pumpApp(tester);
+
+    await openScanScreen(tester);
+    await tester.tap(find.byKey(const ValueKey('camera-shutter')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('original-with-guide')), findsOneWidget);
+
+    // "Adjust crop" hands the untouched original to the quad editor.
+    await tester.tap(find.byKey(const ValueKey('adjust-crop')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('photo-under-edit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quad-handle-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('quad-handle-3')), findsOneWidget);
+    expect(find.text('Adjust Crop'), findsOneWidget);
+    expect(find.byKey(const ValueKey('original-with-guide')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('process-signature')));
+    await settle(tester);
+
+    expect(find.byKey(const ValueKey('processed-preview')), findsOneWidget);
+
+    SignatureSession.reset();
+  });
+
+  testWidgets('Review: retake goes back to the live camera', (tester) async {
+    await pumpAtPhoneSize(tester);
+    final FakeCameraPlatform fake = installFake(
+      takePictureBytes: buildStrokePhoto(),
+    );
+    await pumpApp(tester);
+
+    await openScanScreen(tester);
+    await tester.tap(find.byKey(const ValueKey('camera-shutter')));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('original-with-guide')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('retake-from-review')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('camera-shutter')), findsOneWidget);
+    expect(find.text('Center the signature inside the frame'), findsOneWidget);
+    expect(find.byKey(const ValueKey('original-with-guide')), findsNothing);
+    expect(fake.takePictureCalls, 1);
   });
 
   testWidgets('Permission denial shows retry and recovers', (tester) async {
@@ -125,7 +183,7 @@ void main() {
     expect(fake.createCameraCalls, greaterThanOrEqualTo(2));
   });
 
-  testWidgets('Blank photo warns and keeps the editor open', (tester) async {
+  testWidgets('Blank photo warns and keeps the review open', (tester) async {
     await pumpAtPhoneSize(tester);
     installFake(takePictureBytes: buildBlankPhoto());
     await pumpApp(tester);
@@ -133,13 +191,13 @@ void main() {
     await openScanScreen(tester);
     await tester.tap(find.byKey(const ValueKey('camera-shutter')));
     await settle(tester);
-    expect(find.byKey(const ValueKey('photo-under-edit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cropped-preview')), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('process-signature')));
+    await tester.tap(find.byKey(const ValueKey('accept-crop')));
     await settle(tester);
 
     expect(find.byKey(const ValueKey('processed-preview')), findsNothing);
-    expect(find.byKey(const ValueKey('photo-under-edit')), findsOneWidget);
+    expect(find.byKey(const ValueKey('cropped-preview')), findsOneWidget);
     expect(
       find.text(
         'No signature found in the photo. Move closer or brighten the '

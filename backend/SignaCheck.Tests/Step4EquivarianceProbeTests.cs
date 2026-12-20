@@ -100,7 +100,11 @@ public class Step4EquivarianceProbeTests
         double stroke = StrokeP99(probe);
         using Mat cleaned = Clean(probe, stroke);
         double rms = RmsRadius(cleaned);
-        double factor = rms > 0 ? SignatureNormalizer.CanonicalInkRadius / rms : 1.0;
+
+        // Spelled out (rather than read from SignatureNormalizer) so the
+        // probe also runs against a stashed baseline for comparison.
+        const double canonicalRadius = 224;
+        double factor = rms > 0 ? canonicalRadius / rms : 1.0;
         factor = Math.Clamp(factor, 1.0 / 32.0, 32.0);
         if (Math.Abs(factor - 1.0) <= 0.005)
         {
