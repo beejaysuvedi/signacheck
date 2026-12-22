@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:camera_platform_interface/camera_platform_interface.dart';
@@ -412,6 +411,11 @@ void main() {
 
     await openReplaceSheet(tester, forB: false);
     await screenshot(tester, '$dir/5_comparison_replace_sheet.png');
+    await dismissSheet(tester);
+
+    // The same sheet for slot B — identical options, other slot.
+    await openReplaceSheet(tester, forB: true);
+    await screenshot(tester, '$dir/6_comparison_replace_sheet_b.png');
 
     SignatureSession.reset();
   });

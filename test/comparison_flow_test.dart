@@ -129,7 +129,7 @@ void main() {
     expect(find.text('Uploaded'), findsOneWidget);
   });
 
-  testWidgets('Replace sheet blocks the other slot\'s source',
+  testWidgets('Replace sheet offers all three input methods for both slots',
       (WidgetTester tester) async {
     fillSession();
     await pumpToDashboard(tester);
@@ -137,25 +137,27 @@ void main() {
     await tester.tap(find.text('Start Comparison'));
     await tester.pumpAndSettle();
 
-    // Slot A (Drawn): Upload belongs to slot B, so it is not offered.
+    // Slot A (Drawn): every method is offered, whatever slot B holds —
+    // each save lands in its own slot, so the same source may be picked
+    // on both sides.
     await tester.tap(find.widgetWithText(OutlinedButton, 'Replace').first);
     await tester.pumpAndSettle();
     expect(find.text('Replace signature A'), findsOneWidget);
     expect(find.text('Draw signature'), findsOneWidget);
+    expect(find.text('Upload signature'), findsOneWidget);
     expect(find.text('Scan with camera'), findsOneWidget);
-    expect(find.text('Upload signature'), findsNothing);
     expect(find.text('Remove signature'), findsOneWidget);
 
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
 
-    // Slot B (Uploaded): Draw belongs to slot A, so it is not offered.
+    // Slot B (Uploaded): exactly the same three methods.
     await tester.tap(find.widgetWithText(OutlinedButton, 'Replace').last);
     await tester.pumpAndSettle();
     expect(find.text('Replace signature B'), findsOneWidget);
+    expect(find.text('Draw signature'), findsOneWidget);
     expect(find.text('Upload signature'), findsOneWidget);
     expect(find.text('Scan with camera'), findsOneWidget);
-    expect(find.text('Draw signature'), findsNothing);
     expect(find.text('Remove signature'), findsOneWidget);
   });
 

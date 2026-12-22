@@ -13,6 +13,31 @@ void main() {
 
   img.Image decode(Uint8List bytes) => img.decodeImage(bytes)!;
 
+  /// Bounding box of the dark ink in [image], as (width, height).
+  ({int width, int height}) inkBox(img.Image image) {
+    int minX = image.width;
+    int minY = image.height;
+    int maxX = -1;
+    int maxY = -1;
+    for (int y = 0; y < image.height; y++) {
+      for (int x = 0; x < image.width; x++) {
+        final img.Pixel pixel = image.getPixel(x, y);
+        final int luminance = (pixel.r.toInt() * 77 +
+                pixel.g.toInt() * 150 +
+                pixel.b.toInt() * 29) >>
+            8;
+        if (luminance < 128) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+    if (maxX < 0) return (width: 0, height: 0);
+    return (width: maxX - minX + 1, height: maxY - minY + 1);
+  }
+
   group('SignatureProcessor.dimensions', () {
     test('reports the pixel size of a photo', () {
       final Uint8List photo = buildStrokePhoto(width: 320, height: 200);
@@ -53,6 +78,27 @@ void main() {
         if (pixel.r < darkest) darkest = pixel.r.toInt();
       }
       expect(darkest, lessThan(80));
+    });
+
+    test('never rescales: the stroke keeps its exact pixel size', () {
+      final Uint8List photo = buildStrokePhoto(width: 320, height: 200);
+      final img.Image before = decode(photo);
+      final ProcessedCapture result = SignatureProcessor.process(photo);
+      final img.Image after = decode(result.png);
+
+      // Trimming only cuts whitespace around the stroke, so the output
+      // can never be larger than the source — nothing is ever upscaled.
+      expect(after.width, lessThanOrEqualTo(before.width));
+      expect(after.height, lessThanOrEqualTo(before.height));
+
+      // Grayscale, levels and trimming are all per-pixel operations:
+      // the stroke's bounding box measures the same before and after
+      // (±2 px of anti-aliasing at the threshold), i.e. the pipeline
+      // cleans the image without stretching or squashing it.
+      final ({int width, int height}) inkBefore = inkBox(before);
+      final ({int width, int height}) inkAfter = inkBox(after);
+      expect(inkAfter.width, closeTo(inkBefore.width, 2));
+      expect(inkAfter.height, closeTo(inkBefore.height, 2));
     });
 
     test('flags a blank photo instead of pretending it has ink', () {
