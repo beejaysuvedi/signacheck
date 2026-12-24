@@ -5,7 +5,11 @@ import 'package:flutter/material.dart';
 
 import '../models/captured_signature.dart';
 import '../models/comparison_arguments.dart';
+import '../models/comparison_record.dart';
 import '../navigation/app_router.dart';
+import '../services/app_settings.dart';
+import '../services/history_recorder.dart';
+import '../services/history_store.dart';
 import '../services/signature_api.dart';
 import '../services/signature_comparison.dart';
 import '../services/signature_session.dart';
@@ -68,22 +72,27 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
 
   SignatureApi? _api;
 
+  /// Which engine produced the most recent result (recorded with it).
+  bool _usedCloud = false;
+
   @override
   void dispose() {
     _api?.close();
     super.dispose();
   }
 
-  /// Runs a comparison on the backend when one is configured, falling
-  /// back to the on-device engine whenever the backend cannot be
-  /// reached (offline, server down) so the screen keeps working.
+  /// Runs a comparison on the backend when one is configured *and* the
+  /// user allows it (profile → "Use cloud comparison"), falling back to
+  /// the on-device engine whenever the backend cannot be reached
+  /// (offline, server down) so the screen keeps working.
   /// [ComparisonException] — including the backend's `rescan_required`
   /// — is *not* swallowed: it is shown to the user as-is.
   Future<ComparisonResult> _runComparison(
     Uint8List bytesA,
     Uint8List bytesB,
   ) async {
-    if (_apiUrl.isEmpty) {
+    if (_apiUrl.isEmpty || !AppSettings.instance.cloudComparison) {
+      _usedCloud = false;
       return compareInBackground(bytesA, bytesB);
     }
 
@@ -93,9 +102,39 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       password: _apiPass.isEmpty ? null : _apiPass,
     );
     try {
-      return await api.compare(bytesA, bytesB);
+      final ComparisonResult result = await api.compare(bytesA, bytesB);
+      _usedCloud = true;
+      return result;
     } on SignatureApiException {
+      _usedCloud = false;
       return compareInBackground(bytesA, bytesB);
+    }
+  }
+
+  /// Records a finished comparison in the history store.
+  ///
+  /// The preview encoding runs in an isolate; any failure here is
+  /// swallowed, because a comparison that already succeeded must still
+  /// open its results screen.
+  Future<void> _saveToHistory(
+    CapturedSignature signatureA,
+    CapturedSignature signatureB,
+    ComparisonResult result,
+  ) async {
+    try {
+      await AppSettings.instance.ensureLoaded();
+      final ComparisonRecord record = await buildHistoryRecord(
+        signatureA: signatureA,
+        signatureB: signatureB,
+        result: result,
+        keepPreviews: AppSettings.instance.keepPreviews,
+        engine: _usedCloud
+            ? ComparisonRecord.cloudEngine
+            : ComparisonRecord.onDeviceEngine,
+      );
+      await HistoryStore.instance.add(record);
+    } catch (_) {
+      // History is a nicety, never a failure path for the comparison.
     }
   }
 
@@ -297,6 +336,8 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         bytesA,
         bytesB,
       );
+      if (!mounted) return;
+      await _saveToHistory(a, b, result);
       if (!mounted) return;
       await Navigator.of(context).pushNamed(
         AppRoutes.results,

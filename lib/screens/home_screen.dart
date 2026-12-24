@@ -2,7 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../models/comparison_record.dart';
 import '../navigation/app_router.dart';
-import '../services/placeholder_data.dart';
+import '../services/app_settings.dart';
+import '../services/history_store.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../utils/formatters.dart';
@@ -38,80 +39,92 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     return SafeArea(
       bottom: false,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          AppSpacing.page,
-          AppSpacing.sm,
-          AppSpacing.page,
-          AppSpacing.xl,
+      child: ListenableBuilder(
+        listenable: Listenable.merge(
+          <Listenable>[AppSettings.instance, HistoryStore.instance],
         ),
-        children: [
-          _Header(
-            onNotifications: () => _openNotifications(context),
-            onProfile: () => onTabSelected?.call(3),
-          ),
-          const SizedBox(height: 20),
-          const _WelcomeSection(),
-          const SizedBox(height: 24),
-          HeroComparisonCard(
-            onStart: () => Navigator.of(context).pushNamed(
-              AppRoutes.comparison,
+        builder: (BuildContext context, _) {
+          final AppSettings settings = AppSettings.instance;
+          final HistoryStore store = HistoryStore.instance;
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(
+              AppSpacing.page,
+              AppSpacing.sm,
+              AppSpacing.page,
+              AppSpacing.xl,
             ),
-          ),
-          const SizedBox(height: 26),
-          SectionHeader(
-            title: 'What you can do',
-            actionLabel: 'Compare now',
-            onAction: () =>
-                Navigator.of(context).pushNamed(AppRoutes.comparison),
-          ),
-          _FeatureGrid(
-            onDraw: () => Navigator.of(context).pushNamed(
-              AppRoutes.drawSignature,
-            ),
-            onUpload: () => Navigator.of(context).pushNamed(
-              AppRoutes.uploadSignature,
-            ),
-            onScan: () => Navigator.of(context).pushNamed(
-              AppRoutes.scanSignature,
-            ),
-            onCompare: () => Navigator.of(context).pushNamed(
-              AppRoutes.comparison,
-            ),
-          ),
-          const SizedBox(height: 26),
-          SectionHeader(
-            title: 'Recent comparisons',
-            actionLabel: 'See all',
-            onAction: () => onTabSelected?.call(1),
-          ),
-          _RecentComparisons(records: PlaceholderData.recentComparisons),
-          const SizedBox(height: 26),
-          const SectionHeader(title: 'Quick access'),
-          _QuickAccess(
-            onHistory: () => onTabSelected?.call(1),
-            onPrivacy: () => _openPrivacy(context),
-          ),
-          const SizedBox(height: 20),
-          const InfoBanner(
-            icon: Icons.shield_outlined,
-            title: 'Your signatures stay private',
-            message:
-                'Signatures are used only for comparison inside this app. '
-                'Nothing is uploaded or shared at this stage.',
-          ),
-          const SizedBox(height: 24),
-          const Center(
-            child: Text(
-              'SignaCheck  ·  Developed by Bijaya Subedi',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: AppColors.secondaryText,
+            children: [
+              _Header(
+                initials: settings.initials,
+                onNotifications: () => _openNotifications(context),
+                onProfile: () => onTabSelected?.call(3),
               ),
-            ),
-          ),
-        ],
+              const SizedBox(height: 20),
+              _WelcomeSection(name: settings.name),
+              const SizedBox(height: 24),
+              HeroComparisonCard(
+                onStart: () => Navigator.of(context).pushNamed(
+                  AppRoutes.comparison,
+                ),
+              ),
+              const SizedBox(height: 26),
+              SectionHeader(
+                title: 'What you can do',
+                actionLabel: 'Compare now',
+                onAction: () =>
+                    Navigator.of(context).pushNamed(AppRoutes.comparison),
+              ),
+              _FeatureGrid(
+                onDraw: () => Navigator.of(context).pushNamed(
+                  AppRoutes.drawSignature,
+                ),
+                onUpload: () => Navigator.of(context).pushNamed(
+                  AppRoutes.uploadSignature,
+                ),
+                onScan: () => Navigator.of(context).pushNamed(
+                  AppRoutes.scanSignature,
+                ),
+                onCompare: () => Navigator.of(context).pushNamed(
+                  AppRoutes.comparison,
+                ),
+              ),
+              const SizedBox(height: 26),
+              SectionHeader(
+                title: 'Recent comparisons',
+                actionLabel: 'See all',
+                onAction: () => onTabSelected?.call(1),
+              ),
+              _RecentComparisons(records: store.records.take(3).toList()),
+              const SizedBox(height: 26),
+              const SectionHeader(title: 'Quick access'),
+              _QuickAccess(
+                onHistory: () => onTabSelected?.call(1),
+                onPrivacy: () => _openPrivacy(context),
+              ),
+              const SizedBox(height: 20),
+              const InfoBanner(
+                icon: Icons.shield_outlined,
+                title: 'Your signatures stay private',
+                message:
+                    'Signatures are used only for comparison. Unless you '
+                    'turn on cloud comparison in your profile, nothing '
+                    'leaves this device.',
+              ),
+              const SizedBox(height: 24),
+              const Center(
+                child: Text(
+                  'SignaCheck  ·  Developed by Bijaya Subedi',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.secondaryText,
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -122,8 +135,13 @@ class HomeScreen extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _Header extends StatelessWidget {
-  const _Header({required this.onNotifications, required this.onProfile});
+  const _Header({
+    required this.initials,
+    required this.onNotifications,
+    required this.onProfile,
+  });
 
+  final String initials;
   final VoidCallback onNotifications;
   final VoidCallback onProfile;
 
@@ -160,9 +178,9 @@ class _Header extends StatelessWidget {
               color: AppColors.primaryNavy,
               shape: BoxShape.circle,
             ),
-            child: const Text(
-              'BS',
-              style: TextStyle(
+            child: Text(
+              initials,
+              style: const TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w700,
                 color: Colors.white,
@@ -229,12 +247,13 @@ class _RoundIconButton extends StatelessWidget {
 // ---------------------------------------------------------------------------
 
 class _WelcomeSection extends StatelessWidget {
-  const _WelcomeSection();
+  const _WelcomeSection({required this.name});
+
+  final String name;
 
   @override
   Widget build(BuildContext context) {
-    final String first =
-        PlaceholderData.userName.split(' ').first;
+    final String first = name.split(' ').where((String w) => w.isNotEmpty).firstOrNull ?? name;
     final String greeting = Formatters.greeting(Formatters.now());
 
     return Column(
@@ -590,7 +609,7 @@ class _RecentTile extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Comparison #${record.id}',
+                  'Comparison ${record.id}',
                   style: const TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
@@ -609,7 +628,10 @@ class _RecentTile extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          StatusChip(label: record.status.label, color: record.status.color),
+          StatusChip(
+            label: record.verdict.label,
+            color: record.verdict.color,
+          ),
         ],
       ),
     );
@@ -861,10 +883,11 @@ class _PrivacySheet extends StatelessWidget {
             const Text(
               'SignaCheck is designed to keep your signatures yours:\n\n'
               '·  Drawn and uploaded signatures stay on this device.\n'
-              '·  Nothing is sent to a server while you explore the app.\n'
-              '·  Comparison scores shown today are demonstration values '
-              'only — they do not prove that a signature is authentic.\n'
-              '·  You can clear your history at any time.',
+              '·  Nothing is sent to a server unless you turn on cloud '
+              'comparison in your profile.\n'
+              '·  Scores describe visual resemblance only — they never prove '
+              'that a signature is authentic.\n'
+              '·  You can clear your history at any time from your profile.',
               style: TextStyle(
                 fontSize: 14,
                 height: 1.6,

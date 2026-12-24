@@ -20,6 +20,7 @@ class ComparisonRecord {
     this.shapeDifference = 0,
     this.sizeDifference = 0,
     this.positionDifference = 0,
+    this.engine = ComparisonRecord.onDeviceEngine,
     this.signatureA,
     this.signatureB,
     this.differencePng,
@@ -44,6 +45,15 @@ class ComparisonRecord {
   final int shapeDifference;
   final int sizeDifference;
   final int positionDifference;
+
+  /// Which engine produced the score ("On device" or "Cloud backend").
+  final String engine;
+
+  /// Label used when the comparison ran with the on-device engine.
+  static const String onDeviceEngine = 'On device';
+
+  /// Label used when the configured .NET backend produced the score.
+  static const String cloudEngine = 'Cloud backend';
 
   /// Small JPEG previews (or null when previews are disabled / unavailable).
   final Uint8List? signatureA;
@@ -71,6 +81,7 @@ class ComparisonRecord {
     shapeDifference: shapeDifference,
     sizeDifference: sizeDifference,
     positionDifference: positionDifference,
+    engine: engine,
     signatureA: signatureA,
     signatureB: signatureB,
     differencePng: differencePng,
@@ -85,6 +96,7 @@ class ComparisonRecord {
     'shape': shapeDifference,
     'size': sizeDifference,
     'position': positionDifference,
+    'engine': engine,
     if (signatureA != null) 'imageA': base64Encode(signatureA!),
     if (signatureB != null) 'imageB': base64Encode(signatureB!),
     if (differencePng != null) 'overlay': base64Encode(differencePng!),
@@ -120,6 +132,7 @@ class ComparisonRecord {
       shapeDifference: percent(json['shape']),
       sizeDifference: percent(json['size']),
       positionDifference: percent(json['position']),
+      engine: (json['engine'] as String?) ?? ComparisonRecord.onDeviceEngine,
       signatureA: _decode(json['imageA']),
       signatureB: _decode(json['imageB']),
       differencePng: _decode(json['overlay']),

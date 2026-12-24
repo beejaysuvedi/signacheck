@@ -6,7 +6,9 @@ import '../navigation/app_router.dart';
 import '../services/signature_comparison.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../theme/verdict_style.dart';
 import '../widgets/buttons.dart';
+import '../widgets/metrics_card.dart';
 import '../widgets/section_header.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/surface_card.dart';
@@ -18,39 +20,6 @@ class ComparisonResultsScreen extends StatelessWidget {
   const ComparisonResultsScreen({super.key, required this.arguments});
 
   final ComparisonArguments arguments;
-
-  // -------------------------------------------------------------------------
-  // Verdict presentation
-  // -------------------------------------------------------------------------
-
-  static Color _verdictColor(ComparisonVerdict verdict) => switch (verdict) {
-    ComparisonVerdict.verySimilar => AppColors.success,
-    ComparisonVerdict.similar => AppColors.primaryBlue,
-    ComparisonVerdict.somewhatSimilar => AppColors.warning,
-    ComparisonVerdict.different => AppColors.error,
-  };
-
-  static String _explanation(ComparisonVerdict verdict) => switch (verdict) {
-    ComparisonVerdict.verySimilar =>
-      'The two signatures align closely in shape, size and placement. '
-          'Visual similarity alone never proves that a signature is genuine.',
-    ComparisonVerdict.similar =>
-      'The signatures share most of their shape and proportions, with a few '
-          'differences worth a closer look.',
-    ComparisonVerdict.somewhatSimilar =>
-      'The signatures share some traits but differ noticeably. Treat this '
-          'as a weak visual resemblance only.',
-    ComparisonVerdict.different =>
-      'The signatures look substantially different in shape or placement — '
-          'very little of the ink overlaps after alignment.',
-  };
-
-  /// Difference percentages: low is good, high is bad.
-  static Color _deltaColor(int percent) {
-    if (percent <= 30) return AppColors.success;
-    if (percent <= 60) return AppColors.warning;
-    return AppColors.error;
-  }
 
   void _compareAgain(BuildContext context) {
     Navigator.of(context).popUntil(
@@ -64,12 +33,10 @@ class ComparisonResultsScreen extends StatelessWidget {
     );
   }
 
-  // -------------------------------------------------------------------------
-
   @override
   Widget build(BuildContext context) {
     final ComparisonResult result = arguments.result;
-    final Color verdictColor = _verdictColor(result.verdict);
+    final Color verdictColor = result.verdict.color;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Comparison Results')),
@@ -96,7 +63,11 @@ class ComparisonResultsScreen extends StatelessWidget {
             _DifferenceOverlay(result: result),
             const SizedBox(height: 20),
             const SectionHeader(title: 'Difference metrics'),
-            _MetricsCard(result: result),
+            DifferenceMetricsCard(
+              shapeDifference: result.shapeDifferencePercent,
+              sizeDifference: result.sizeDifferencePercent,
+              positionDifference: result.positionDifferencePercent,
+            ),
             const SizedBox(height: 20),
             const SectionHeader(title: 'Signatures compared'),
             _OriginalsCard(
@@ -106,7 +77,7 @@ class ComparisonResultsScreen extends StatelessWidget {
             const SizedBox(height: 20),
             _ExplanationCard(
               verdict: result.verdict,
-              explanation: _explanation(result.verdict),
+              explanation: result.verdict.explanation,
             ),
             const SizedBox(height: 20),
             PrimaryButton(
@@ -249,80 +220,6 @@ class _DifferenceOverlay extends StatelessWidget {
             const Color(ComparisonResult.overlayBothColor),
             'In both signatures',
           ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Metrics
-// ---------------------------------------------------------------------------
-
-class _MetricsCard extends StatelessWidget {
-  const _MetricsCard({required this.result});
-
-  final ComparisonResult result;
-
-  Widget _metricRow(String label, int percent) {
-    final Color color = ComparisonResultsScreen._deltaColor(percent);
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  label,
-                  style: const TextStyle(
-                    fontSize: 13.5,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.primaryText,
-                  ),
-                ),
-              ),
-              Text(
-                '$percent% different',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 7),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.pill),
-            child: Container(
-              height: 6,
-              color: AppColors.divider,
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: FractionallySizedBox(
-                  widthFactor: (percent / 100).clamp(0.02, 1.0),
-                  heightFactor: 1,
-                  child: Container(color: color),
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SurfaceCard(
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 16),
-      child: Column(
-        children: [
-          _metricRow('Shape difference', result.shapeDifferencePercent),
-          _metricRow('Size difference', result.sizeDifferencePercent),
-          _metricRow('Position difference', result.positionDifferencePercent),
         ],
       ),
     );

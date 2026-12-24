@@ -32,4 +32,20 @@ extension VerdictStyle on ComparisonVerdict {
     ComparisonVerdict.somewhatSimilar => 'Partially alike',
     ComparisonVerdict.different => 'Clearly different',
   };
+
+  /// The "what this means" paragraph shown under a result.
+  String get explanation => switch (this) {
+    ComparisonVerdict.verySimilar =>
+      'The two signatures align closely in shape, size and placement. '
+          'Visual similarity alone never proves that a signature is genuine.',
+    ComparisonVerdict.similar =>
+      'The signatures share most of their shape and proportions, with a few '
+          'differences worth a closer look.',
+    ComparisonVerdict.somewhatSimilar =>
+      'The signatures share some traits but differ noticeably. Treat this '
+          'as a weak visual resemblance only.',
+    ComparisonVerdict.different =>
+      'The signatures look substantially different in shape or placement — '
+          'very little of the ink overlaps after alignment.',
+  };
 }

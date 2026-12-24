@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../models/comparison_arguments.dart';
+import '../models/comparison_record.dart';
 import '../screens/camera_signature_screen.dart';
-import '../screens/coming_soon_screen.dart';
 import '../screens/comparison_results_screen.dart';
 import '../screens/comparison_screen.dart';
 import '../screens/draw_signature_screen.dart';
+import '../screens/history_detail_screen.dart';
+import '../screens/history_screen.dart';
 import '../screens/home_screen.dart';
+import '../screens/profile_screen.dart';
+import '../screens/reports_screen.dart';
 import '../screens/splash_screen.dart';
 import '../screens/upload_signature_screen.dart';
 import 'app_shell.dart';
@@ -21,6 +25,7 @@ abstract class AppRoutes {
   static const String comparison = '/comparison';
   static const String results = '/results';
   static const String history = '/history';
+  static const String historyDetail = '/history/detail';
   static const String reports = '/reports';
   static const String profile = '/profile';
 }
@@ -54,29 +59,25 @@ abstract class AppRouter {
         // No payload (deep link or restored state): reopen the comparison
         // screen instead of crashing.
         return slideRoute(const ComparisonScreen(), settings: settings);
+      case AppRoutes.historyDetail:
+        final Object? arguments = settings.arguments;
+        if (arguments is ComparisonRecord) {
+          return slideRoute(
+            HistoryDetailScreen(record: arguments),
+            settings: settings,
+          );
+        }
+        // The record only lives in memory: land on the shell instead of
+        // showing a screen that cannot render.
+        return fadeRoute(const AppShell(), settings: settings);
       case AppRoutes.history:
+        return slideRoute(const HistoryScreen(), settings: settings);
       case AppRoutes.reports:
+        return slideRoute(const ReportsScreen(), settings: settings);
       case AppRoutes.profile:
-        // Phase 6 replaces these with the real screens.
-        return slideRoute(
-          ComingSoonScreen(title: _titleFor(settings.name)),
-          settings: settings,
-        );
+        return slideRoute(const ProfileScreen(), settings: settings);
       default:
         return fadeRoute(const HomeScreen(), settings: settings);
-    }
-  }
-
-  static String _titleFor(String? route) {
-    switch (route) {
-      case AppRoutes.history:
-        return 'History';
-      case AppRoutes.reports:
-        return 'Reports';
-      case AppRoutes.profile:
-        return 'Profile';
-      default:
-        return 'SignaCheck';
     }
   }
 

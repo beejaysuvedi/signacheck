@@ -35,6 +35,17 @@ enum ComparisonVerdict {
   const ComparisonVerdict(this.label);
 
   final String label;
+
+  /// The label a similarity percentage is given, using the Phase 6
+  /// calibration thresholds (see the enum docs). Shared with the reports
+  /// screen so an average score is always labelled exactly like the
+  /// individual result it came from.
+  static ComparisonVerdict fromScore(int percent) => switch (percent) {
+    >= 90 => ComparisonVerdict.verySimilar,
+    >= 78 => ComparisonVerdict.similar,
+    >= 55 => ComparisonVerdict.somewhatSimilar,
+    _ => ComparisonVerdict.different,
+  };
 }
 
 /// Everything the results screen needs, computed by [SignatureComparison].
@@ -95,13 +106,7 @@ class ComparisonResult {
   final ComparisonVerdict? verdictOverride;
 
   ComparisonVerdict get verdict =>
-      verdictOverride ??
-      switch ((similarity * 100).round()) {
-        >= 90 => ComparisonVerdict.verySimilar,
-        >= 78 => ComparisonVerdict.similar,
-        >= 55 => ComparisonVerdict.somewhatSimilar,
-        _ => ComparisonVerdict.different,
-      };
+      verdictOverride ?? ComparisonVerdict.fromScore(similarityPercent);
 
   int get similarityPercent => (similarity * 100).round();
   int get shapeDifferencePercent => ((1 - shapeScore) * 100).round();
