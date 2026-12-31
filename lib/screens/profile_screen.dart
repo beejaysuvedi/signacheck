@@ -127,8 +127,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final String username = (value ?? '').trim();
     if (username.isEmpty) return 'Enter your username';
     if (username.length < 3) return 'Username needs at least 3 characters';
-    if (!RegExp(r'^[A-Za-z0-9_.]+$').hasMatch(username)) {
-      return 'Use letters, numbers, “.” and “_” only';
+    if (!RegExp(r'^[A-Za-z]+$').hasMatch(username)) {
+      return 'Use letters only';
     }
     return null;
   }
@@ -141,8 +141,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? _validateEmail(String? value) {
     final String email = (value ?? '').trim();
     if (email.isEmpty) return 'Enter your Gmail address';
-    if (!RegExp(r'^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$').hasMatch(email)) {
+    if (!email.contains('@')) {
       return 'Enter a valid address, e.g. name@gmail.com';
+    }
+    if (!RegExp(
+      r'^[A-Za-z0-9_.+-]+@gmail\.com$',
+      caseSensitive: false,
+    ).hasMatch(email)) {
+      return 'Only @gmail.com addresses are accepted';
     }
     return null;
   }

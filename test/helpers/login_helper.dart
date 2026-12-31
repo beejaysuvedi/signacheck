@@ -14,7 +14,7 @@ Future<void> completeLogin(WidgetTester tester) async {
     reason: 'the splash screen should have handed over to the login form',
   );
 
-  await tester.enterText(username, 'bijaya_subedi');
+  await tester.enterText(username, 'bijaya');
   await tester.enterText(
     find.byKey(const Key('login-gmail-field')),
     'bijaya.subedi@gmail.com',

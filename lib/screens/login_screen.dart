@@ -31,6 +31,10 @@ class _LoginScreenState extends State<LoginScreen> {
 
   bool _submitting = false;
 
+  /// `local-part@gmail.com` — the only domain this gate accepts.
+  static final RegExp _gmailPattern =
+      RegExp(r'^[A-Za-z0-9_.+-]+@gmail\.com$', caseSensitive: false);
+
   @override
   void initState() {
     super.initState();
@@ -65,17 +69,23 @@ class _LoginScreenState extends State<LoginScreen> {
     final String username = (value ?? '').trim();
     if (username.isEmpty) return 'Enter your username';
     if (username.length < 3) return 'Username needs at least 3 characters';
-    if (!RegExp(r'^[A-Za-z0-9_.]+$').hasMatch(username)) {
-      return 'Use letters, numbers, “.” and “_” only';
+    if (!RegExp(r'^[A-Za-z]+$').hasMatch(username)) {
+      return 'Use letters only';
     }
     return null;
   }
 
+  /// The gate only accepts Gmail addresses, so anything that is not a
+  /// well-formed `…@gmail.com` is turned away with a message naming the
+  /// domain that is actually required.
   String? _validateGmail(String? value) {
     final String email = (value ?? '').trim();
     if (email.isEmpty) return 'Enter your Gmail address';
-    if (!RegExp(r'^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$').hasMatch(email)) {
+    if (!email.contains('@')) {
       return 'Enter a valid address, e.g. name@gmail.com';
+    }
+    if (!_gmailPattern.hasMatch(email)) {
+      return 'Only @gmail.com addresses are accepted';
     }
     return null;
   }
@@ -156,7 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             autofillHints: const [AutofillHints.username],
                             decoration: const InputDecoration(
                               labelText: 'Username',
-                              hintText: 'e.g. bijaya_subedi',
+                              hintText: 'e.g. bijaya',
                               prefixIcon: Icon(
                                 Icons.person_outline_rounded,
                               ),

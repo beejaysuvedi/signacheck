@@ -19,8 +19,8 @@ class AppSettings extends ChangeNotifier {
   static const String _cloudKey = 'settings.cloudComparison';
 
   static const String defaultName = 'Bijaya Subedi';
-  static const String defaultEmail = 'bijaya.subedi@signacheck.app';
-  static const String defaultUsername = 'bijaya_subedi';
+  static const String defaultEmail = 'bijaya.subedi@gmail.com';
+  static const String defaultUsername = 'bijaya';
 
   String _username = defaultUsername;
   String _name = defaultName;

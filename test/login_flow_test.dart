@@ -68,12 +68,12 @@ void main() {
     await tester.tap(find.byKey(const Key('login-sign-in-button')));
     await tester.pumpAndSettle();
     expect(
-      find.text('Use letters, numbers, “.” and “_” only'),
+      find.text('Use letters only'),
       findsOneWidget,
     );
 
-    // A malformed Gmail address.
-    await tester.enterText(fieldWithKey('login-username-field'), 'valid_user');
+    // A malformed Gmail address, then a non-Gmail one.
+    await tester.enterText(fieldWithKey('login-username-field'), 'validuser');
     await tester.enterText(fieldWithKey('login-gmail-field'), 'not-an-email');
     await tester.tap(find.byKey(const Key('login-sign-in-button')));
     await tester.pumpAndSettle();
@@ -83,10 +83,19 @@ void main() {
     );
     expect(find.text('Welcome back'), findsOneWidget);
 
+    await tester.enterText(fieldWithKey('login-gmail-field'), 'name@yahoo.com');
+    await tester.tap(find.byKey(const Key('login-sign-in-button')));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Only @gmail.com addresses are accepted'),
+      findsOneWidget,
+    );
+    expect(find.text('Welcome back'), findsOneWidget);
+
     // Valid details finally reach the dashboard.
     await fillAndSignIn(
       tester,
-      username: 'valid_user',
+      username: 'validuser',
       gmail: 'valid.user@gmail.com',
     );
     expect(find.text('Smart Signature Comparison'), findsOneWidget);
@@ -98,20 +107,20 @@ void main() {
     await pumpApp(tester);
     await fillAndSignIn(
       tester,
-      username: 'bijaya_subedi',
+      username: 'bijaya',
       gmail: 'bijaya.subedi@gmail.com',
     );
     expect(find.text('Smart Signature Comparison'), findsOneWidget);
 
     // Saved into settings…
-    expect(AppSettings.instance.username, 'bijaya_subedi');
+    expect(AppSettings.instance.username, 'bijaya');
     expect(AppSettings.instance.email, 'bijaya.subedi@gmail.com');
 
     // …and persisted: a fresh load from storage (simulating an app
     // restart) brings the same details back and pre-fills the form.
     AppSettings.instance.resetForTest();
     await AppSettings.instance.ensureLoaded();
-    expect(AppSettings.instance.username, 'bijaya_subedi');
+    expect(AppSettings.instance.username, 'bijaya');
     expect(AppSettings.instance.email, 'bijaya.subedi@gmail.com');
 
     // Tear the running app down so the next pump boots from scratch —
@@ -129,7 +138,7 @@ void main() {
     final TextFormField gmailField = tester.widget<TextFormField>(
       find.byKey(const Key('login-gmail-field')),
     );
-    expect(usernameField.controller!.text, 'bijaya_subedi');
+    expect(usernameField.controller!.text, 'bijaya');
     expect(gmailField.controller!.text, 'bijaya.subedi@gmail.com');
 
     // The remembered details sign straight in.
@@ -143,15 +152,15 @@ void main() {
     await pumpApp(tester);
     await fillAndSignIn(
       tester,
-      username: 'bijaya_subedi',
+      username: 'bijaya',
       gmail: 'bijaya.subedi@gmail.com',
     );
 
     // Open the Profile tab from the bottom navigation.
     await tester.tap(find.text('Profile'));
     await tester.pumpAndSettle();
-    expect(find.text('@bijaya_subedi'), findsOneWidget);
-    expect(find.text('bijaya_subedi'), findsOneWidget);
+    expect(find.text('@bijaya'), findsOneWidget);
+    expect(find.text('bijaya'), findsOneWidget);
 
     // Edit the username through the dialog.
     await tester.tap(find.text('Edit'));
@@ -159,22 +168,22 @@ void main() {
     expect(find.text('Edit profile'), findsOneWidget);
 
     await tester.enterText(
-      find.widgetWithText(TextField, 'bijaya_subedi'),
-      'bijaya',
+      find.widgetWithText(TextField, 'bijaya'),
+      'subedi',
     );
     await tester.tap(find.widgetWithText(TextButton, 'Save'));
     await tester.pumpAndSettle();
 
-    expect(find.text('@bijaya'), findsOneWidget);
-    expect(find.text('bijaya'), findsOneWidget);
-    expect(AppSettings.instance.username, 'bijaya');
+    expect(find.text('@subedi'), findsOneWidget);
+    expect(find.text('subedi'), findsOneWidget);
+    expect(AppSettings.instance.username, 'subedi');
   });
 
   testWidgets('Sign out returns to the login gate', (WidgetTester tester) async {
     await pumpApp(tester);
     await fillAndSignIn(
       tester,
-      username: 'bijaya_subedi',
+      username: 'bijaya',
       gmail: 'bijaya.subedi@gmail.com',
     );
 
