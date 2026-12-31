@@ -60,7 +60,11 @@ class ComparisonResultsScreen extends StatelessWidget {
             ),
             const SizedBox(height: 20),
             const SectionHeader(title: 'Where they differ'),
-            _DifferenceOverlay(result: result),
+            _DifferenceOverlay(
+              result: result,
+              signatureA: arguments.signatureA,
+              signatureB: arguments.signatureB,
+            ),
             const SizedBox(height: 20),
             const SectionHeader(title: 'Difference metrics'),
             DifferenceMetricsCard(
@@ -143,13 +147,78 @@ class _ResultHero extends StatelessWidget {
 }
 
 // ---------------------------------------------------------------------------
-// Difference overlay + legend
+// Difference map, original tabs + legend
 // ---------------------------------------------------------------------------
 
-class _DifferenceOverlay extends StatelessWidget {
-  const _DifferenceOverlay({required this.result});
+/// Which image the section is showing.
+enum _DifferenceView { map, originalA, originalB }
+
+class _DifferenceOverlay extends StatefulWidget {
+  const _DifferenceOverlay({
+    required this.result,
+    required this.signatureA,
+    required this.signatureB,
+  });
 
   final ComparisonResult result;
+  final CapturedSignature signatureA;
+  final CapturedSignature signatureB;
+
+  @override
+  State<_DifferenceOverlay> createState() => _DifferenceOverlayState();
+}
+
+class _DifferenceOverlayState extends State<_DifferenceOverlay> {
+  /// The map first: it is the section's reason to exist.
+  _DifferenceView _view = _DifferenceView.map;
+
+  /// Shown with the map so nobody mistakes the generated colours for ink
+  /// that was in the original photos.
+  static const String _mapNote =
+      'This is a generated comparison map. Colours highlight differences '
+      'between the two signatures; they are not present in your original '
+      'photos.';
+
+  Uint8List get _shownBytes => switch (_view) {
+    _DifferenceView.map => widget.result.differencePng,
+    _DifferenceView.originalA => widget.signatureA.bytes,
+    _DifferenceView.originalB => widget.signatureB.bytes,
+  };
+
+  String get _caption => switch (_view) {
+    _DifferenceView.map => '',
+    _DifferenceView.originalA =>
+      'Signature A · ${widget.signatureA.source.label}',
+    _DifferenceView.originalB =>
+      'Signature B · ${widget.signatureB.source.label}',
+  };
+
+  /// Pill tab in the style of the history filter chips.
+  Widget _viewTab(_DifferenceView view, String label) {
+    final bool selected = _view == view;
+    return InkWell(
+      onTap: () => setState(() => _view = view),
+      borderRadius: BorderRadius.circular(AppRadius.pill),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? AppColors.primaryBlueSoft : AppColors.surface,
+          borderRadius: BorderRadius.circular(AppRadius.pill),
+          border: Border.all(
+            color: selected ? AppColors.primaryBlue : AppColors.border,
+          ),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w700,
+            color: selected ? AppColors.primaryBlue : AppColors.secondaryText,
+          ),
+        ),
+      ),
+    );
+  }
 
   Widget _legendRow(Color color, String label) {
     return Padding(
