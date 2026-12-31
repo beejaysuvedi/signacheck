@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SignaCheck.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+e121c33d2054d7c2171a9d6b642dd24f40e84077")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+01feb723df4ce3ceb7962221c8c07c5880a6375c")]
 [assembly: System.Reflection.AssemblyProductAttribute("SignaCheck.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SignaCheck.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
