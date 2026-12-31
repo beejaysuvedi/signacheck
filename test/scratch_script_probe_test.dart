@@ -9,6 +9,14 @@ import 'package:signacheck/services/signature_comparison.dart';
 /// clearly different signatures (to reproduce the reported ~75% false
 /// positive) before fixtures are added to the labelled set.
 void main() {
+  // SCRATCH probe: prints a score table, no assertions.
+  // Opt-in: flutter test --dart-define=SIGNACHECK_PROBES=true test/scratch_script_probe_test.dart
+  if (!const bool.fromEnvironment('SIGNACHECK_PROBES')) {
+    test('probe realistic different signatures', () {},
+        skip: 'opt-in probe — pass --dart-define=SIGNACHECK_PROBES=true');
+    return;
+  }
+
   test('probe realistic different signatures', () {
     void m(String label, Uint8List a, Uint8List b) {
       final ComparisonResult r = SignatureComparison.compare(a, b);

@@ -11,6 +11,7 @@ import '../theme/verdict_style.dart';
 import '../utils/formatters.dart';
 import '../widgets/buttons.dart';
 import '../widgets/section_header.dart';
+import '../widgets/status_chip.dart';
 import '../widgets/surface_card.dart';
 
 /// Reports tab: what the saved comparisons add up to — totals, verdict

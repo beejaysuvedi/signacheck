@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../navigation/app_shell.dart';
+import '../navigation/app_router.dart';
 import '../theme/app_colors.dart';
 import '../widgets/brand_logo.dart';
 
@@ -51,17 +51,15 @@ class _SplashScreenState extends State<SplashScreen>
     super.initState();
     _entrance.forward();
 
-    // Hold the brand moment briefly, then hand over to the dashboard.
+    // Hold the brand moment briefly, then hand over to the login gate.
     _navigationTimer =
-        Timer(const Duration(milliseconds: 2600), _goToDashboard);
+        Timer(const Duration(milliseconds: 2600), _goToLogin);
   }
 
-  void _goToDashboard() {
+  void _goToLogin() {
     if (!mounted || _navigated) return;
     _navigated = true;
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const AppShell()),
-    );
+    Navigator.of(context).pushReplacementNamed(AppRoutes.login);
   }
 
   @override

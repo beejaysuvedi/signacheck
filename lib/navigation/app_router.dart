@@ -9,6 +9,7 @@ import '../screens/draw_signature_screen.dart';
 import '../screens/history_detail_screen.dart';
 import '../screens/history_screen.dart';
 import '../screens/home_screen.dart';
+import '../screens/login_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/reports_screen.dart';
 import '../screens/splash_screen.dart';
@@ -18,6 +19,7 @@ import 'app_shell.dart';
 /// All named routes of the application.
 abstract class AppRoutes {
   static const String splash = '/';
+  static const String login = '/login';
   static const String shell = '/shell';
   static const String drawSignature = '/draw';
   static const String uploadSignature = '/upload';
@@ -31,13 +33,15 @@ abstract class AppRoutes {
 }
 
 /// Route generation with two gentle transition styles:
-///  - [fadeRoute] for app-level changes (splash -> dashboard)
+///  - [fadeRoute] for app-level changes (splash -> login -> dashboard)
 ///  - [slideRoute] for pushing a new feature screen on top of the stack
 abstract class AppRouter {
   static Route<dynamic> onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
       case AppRoutes.splash:
         return fadeRoute(const SplashScreen(), settings: settings);
+      case AppRoutes.login:
+        return fadeRoute(const LoginScreen(), settings: settings);
       case AppRoutes.shell:
         return fadeRoute(const AppShell(), settings: settings);
       case AppRoutes.drawSignature:

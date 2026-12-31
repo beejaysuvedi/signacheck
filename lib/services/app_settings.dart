@@ -12,6 +12,7 @@ class AppSettings extends ChangeNotifier {
 
   static final AppSettings instance = AppSettings._();
 
+  static const String _usernameKey = 'settings.username';
   static const String _nameKey = 'settings.name';
   static const String _emailKey = 'settings.email';
   static const String _previewsKey = 'settings.keepPreviews';
@@ -19,7 +20,9 @@ class AppSettings extends ChangeNotifier {
 
   static const String defaultName = 'Bijaya Subedi';
   static const String defaultEmail = 'bijaya.subedi@signacheck.app';
+  static const String defaultUsername = 'bijaya_subedi';
 
+  String _username = defaultUsername;
   String _name = defaultName;
   String _email = defaultEmail;
   bool _keepPreviews = true;
@@ -29,6 +32,8 @@ class AppSettings extends ChangeNotifier {
 
   bool get isLoaded => _loaded;
 
+  /// Account details captured by the login form.
+  String get username => _username;
   String get name => _name;
   String get email => _email;
 
@@ -62,6 +67,7 @@ class AppSettings extends ChangeNotifier {
   Future<void> _load() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
+      _username = prefs.getString(_usernameKey) ?? defaultUsername;
       _name = prefs.getString(_nameKey) ?? defaultName;
       _email = prefs.getString(_emailKey) ?? defaultEmail;
       _keepPreviews = prefs.getBool(_previewsKey) ?? true;
@@ -71,6 +77,14 @@ class AppSettings extends ChangeNotifier {
     }
     _loaded = true;
     notifyListeners();
+  }
+
+  Future<void> setUsername(String value) async {
+    final String trimmed = value.trim();
+    if (trimmed.isEmpty || trimmed == _username) return;
+    _username = trimmed;
+    notifyListeners();
+    await _write(_usernameKey, _username);
   }
 
   Future<void> setName(String value) async {
@@ -119,6 +133,7 @@ class AppSettings extends ChangeNotifier {
   /// Test hook: return to defaults and allow a fresh load.
   @visibleForTesting
   void resetForTest() {
+    _username = defaultUsername;
     _name = defaultName;
     _email = defaultEmail;
     _keepPreviews = true;

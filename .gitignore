@@ -43,3 +43,6 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Golden-comparison failure artifacts (regenerated on each failed run)
+test/failures/

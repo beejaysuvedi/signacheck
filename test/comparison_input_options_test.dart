@@ -13,7 +13,9 @@ import 'package:signacheck/services/signature_session.dart';
 import 'package:signacheck/utils/app_assets.dart';
 
 import 'helpers/fake_camera_platform.dart';
+import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
+import 'helpers/test_storage.dart';
 
 // Progress lines are the point of the evidence test: they report where
 // each file came from while it runs.
@@ -27,6 +29,7 @@ import 'helpers/test_images.dart';
 /// Also writes two evidence pictures of the updated screen to
 /// `$COMPARE_EVIDENCE_DIR` (default `test/evidence`).
 void main() {
+  setUp(primeStorage);
   const Size phone = Size(390, 844);
 
   Future<void> pumpToDashboard(WidgetTester tester) async {
@@ -36,6 +39,7 @@ void main() {
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 2700));
     await tester.pumpAndSettle();
+    await completeLogin(tester);
     await tester.drag(find.byType(ListView).first, const Offset(0, -220));
     await tester.pumpAndSettle();
   }
@@ -403,6 +407,7 @@ void main() {
     );
     await tester.pump(const Duration(milliseconds: 2700));
     await tester.pumpAndSettle();
+    await completeLogin(tester);
     await tester.drag(find.byType(ListView).first, const Offset(0, -220));
     await tester.pumpAndSettle();
     await openComparison(tester);

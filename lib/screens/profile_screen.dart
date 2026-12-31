@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../navigation/app_router.dart';
 import '../services/app_settings.dart';
 import '../services/history_store.dart';
+import '../services/signature_session.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
 import '../widgets/section_header.dart';
+import '../widgets/status_chip.dart';
 import '../widgets/surface_card.dart';
 
 /// Profile tab: who is using the app, the two preferences that change
@@ -29,40 +32,59 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   Future<void> _editProfile() async {
     final AppSettings settings = AppSettings.instance;
+    final TextEditingController usernameController = TextEditingController(
+      text: settings.username,
+    );
     final TextEditingController nameController = TextEditingController(
       text: settings.name,
     );
     final TextEditingController emailController = TextEditingController(
       text: settings.email,
     );
+    final GlobalKey<FormState> formKey = GlobalKey<FormState>();
 
     final bool saved =
         await showDialog<bool>(
           context: context,
           builder: (dialogContext) => AlertDialog(
             title: const Text('Edit profile'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  autofocus: true,
-                  textCapitalization: TextCapitalization.words,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    border: OutlineInputBorder(),
+            content: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: usernameController,
+                    autofocus: true,
+                    textCapitalization: TextCapitalization.none,
+                    decoration: const InputDecoration(
+                      labelText: 'Username',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _validateUsername,
                   ),
-                ),
-                const SizedBox(height: 14),
-                TextField(
-                  controller: emailController,
-                  keyboardType: TextInputType.emailAddress,
-                  decoration: const InputDecoration(
-                    labelText: 'Email',
-                    border: OutlineInputBorder(),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: nameController,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(
+                      labelText: 'Name',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _validateName,
                   ),
-                ),
-              ],
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: emailController,
+                    keyboardType: TextInputType.emailAddress,
+                    decoration: const InputDecoration(
+                      labelText: 'Email',
+                      border: OutlineInputBorder(),
+                    ),
+                    validator: _validateEmail,
+                  ),
+                ],
+              ),
             ),
             actions: [
               TextButton(
@@ -70,7 +92,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 child: const Text('Cancel'),
               ),
               TextButton(
-                onPressed: () => Navigator.of(dialogContext).pop(true),
+                onPressed: () {
+                  // Only leave the dialog when every field is valid —
+                  // the same rules the login form applies.
+                  if (formKey.currentState!.validate()) {
+                    Navigator.of(dialogContext).pop(true);
+                  }
+                },
                 child: const Text('Save'),
               ),
             ],
@@ -79,11 +107,55 @@ class _ProfileScreenState extends State<ProfileScreen> {
         false;
 
     if (saved) {
+      await settings.setUsername(usernameController.text);
       await settings.setName(nameController.text);
       await settings.setEmail(emailController.text);
     }
+
+    // showDialog's future completes as soon as the route pops, while the
+    // dialog is still animating out; releasing its controllers right away
+    // makes the exiting TextField (and its focused caret) touch a disposed
+    // controller. Wait out the transition first.
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    usernameController.dispose();
     nameController.dispose();
     emailController.dispose();
+  }
+
+  // Same rules as the login gate, so an account edited here stays valid.
+  String? _validateUsername(String? value) {
+    final String username = (value ?? '').trim();
+    if (username.isEmpty) return 'Enter your username';
+    if (username.length < 3) return 'Username needs at least 3 characters';
+    if (!RegExp(r'^[A-Za-z0-9_.]+$').hasMatch(username)) {
+      return 'Use letters, numbers, “.” and “_” only';
+    }
+    return null;
+  }
+
+  String? _validateName(String? value) {
+    if ((value ?? '').trim().isEmpty) return 'Enter your name';
+    return null;
+  }
+
+  String? _validateEmail(String? value) {
+    final String email = (value ?? '').trim();
+    if (email.isEmpty) return 'Enter your Gmail address';
+    if (!RegExp(r'^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$').hasMatch(email)) {
+      return 'Enter a valid address, e.g. name@gmail.com';
+    }
+    return null;
+  }
+
+  /// Back to the login gate: the shell is dropped from the stack so the
+  /// back button cannot return to a signed-out session, and the captured
+  /// signatures go with it so the next account cannot see them.
+  void _signOut() {
+    SignatureSession.reset();
+    Navigator.of(context).pushNamedAndRemoveUntil(
+      AppRoutes.login,
+      (Route<dynamic> route) => false,
+    );
   }
 
   Future<void> _confirmClearHistory() async {
@@ -156,9 +228,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
               const SizedBox(height: 16),
               _ProfileCard(
                 name: settings.name,
+                username: settings.username,
                 email: settings.email,
                 initials: settings.initials,
                 onEdit: _editProfile,
+              ),
+              const SizedBox(height: 24),
+              const SectionHeader(title: 'Account'),
+              SurfaceCard(
+                padding: EdgeInsets.zero,
+                child: Column(
+                  children: [
+                    _InfoRow(
+                      icon: Icons.badge_outlined,
+                      title: 'Username',
+                      value: settings.username,
+                    ),
+                    const Divider(indent: 56, endIndent: 16),
+                    _ActionRow(
+                      icon: Icons.logout_rounded,
+                      title: 'Sign out',
+                      subtitle: 'Return to the login screen',
+                      color: AppColors.primaryBlue,
+                      onTap: _signOut,
+                    ),
+                  ],
+                ),
               ),
               const SizedBox(height: 24),
               const SectionHeader(title: 'Preferences'),
@@ -240,8 +335,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 title: 'Privacy',
                 message:
                     'Signatures, previews and comparison scores stay on '
-                    'this device unless you enable cloud comparison. No '
-                    'account is created and nothing is shared.',
+                    'this device unless you enable cloud comparison. Your '
+                    'username and Gmail are stored locally and never '
+                    'shared.',
                 color: AppColors.accentCyan,
                 background: AppColors.cyanSoft,
               ),
@@ -279,12 +375,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
 class _ProfileCard extends StatelessWidget {
   const _ProfileCard({
     required this.name,
+    required this.username,
     required this.email,
     required this.initials,
     required this.onEdit,
   });
 
   final String name;
+  final String username;
   final String email;
   final String initials;
   final VoidCallback onEdit;
@@ -329,6 +427,17 @@ class _ProfileCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 3),
+                Text(
+                  '@$username',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.primaryBlue,
+                  ),
+                ),
+                const SizedBox(height: 2),
                 Text(
                   email,
                   maxLines: 1,
@@ -422,7 +531,7 @@ class _SwitchRow extends StatelessWidget {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeColor: AppColors.primaryBlue,
+            activeThumbColor: AppColors.primaryBlue,
           ),
         ],
       ),

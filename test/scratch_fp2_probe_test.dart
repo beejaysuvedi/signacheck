@@ -10,6 +10,14 @@ import 'helpers/test_images.dart';
 /// SCRATCH: deliberate "similar envelope, different structure" pairs —
 /// the configuration the reported ~75% false positive should come from.
 void main() {
+  // SCRATCH probe: prints a score table, no assertions.
+  // Opt-in: flutter test --dart-define=SIGNACHECK_PROBES=true test/scratch_fp2_probe_test.dart
+  if (!const bool.fromEnvironment('SIGNACHECK_PROBES')) {
+    test('probe high false-positive configs', () {},
+        skip: 'opt-in probe — pass --dart-define=SIGNACHECK_PROBES=true');
+    return;
+  }
+
   test('probe high false-positive configs', () {
     void m(String label, Uint8List a, Uint8List b) {
       final ComparisonResult r = SignatureComparison.compare(a, b);

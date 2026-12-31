@@ -12,6 +12,15 @@ import 'package:image/image.dart' as img;
 /// Prints one line per photo:
 ///   `id: seg0 x,y wxh ink=sol ...`
 void main() {
+  // SCRATCH diagnostic: segments every real photo (runs for minutes).
+  // Opt-in so `flutter test` stays fast:
+  //   flutter test --dart-define=SIGNACHECK_PROBES=true test/phase6d_segment_probe_test.dart
+  if (!const bool.fromEnvironment('SIGNACHECK_PROBES')) {
+    test('segment real photos', () {},
+        skip: 'opt-in probe — pass --dart-define=SIGNACHECK_PROBES=true');
+    return;
+  }
+
   test('segment real photos', () {
     final Directory dir = Directory('assets/sample signature');
     final List<File> files = dir

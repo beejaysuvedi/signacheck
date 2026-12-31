@@ -12,6 +12,15 @@ import 'helpers/test_images.dart';
 /// different-pair score, gap). No assertions on scores: this test records
 /// the state of the engine *before* the Phase 6 rework.
 void main() {
+  // Diagnostic table (no assertions): scores the whole labelled set.
+  // Opt-in so `flutter test` stays fast:
+  //   flutter test --dart-define=SIGNACHECK_PROBES=true test/phase6_step1_baseline_test.dart
+  if (!const bool.fromEnvironment('SIGNACHECK_PROBES')) {
+    test('STEP 1 — BEFORE score table', () {},
+        skip: 'opt-in probe — pass --dart-define=SIGNACHECK_PROBES=true');
+    return;
+  }
+
   test('STEP 1 — BEFORE score table', () {
     final List<LabelledPair> pairs = buildLabelledTestSet(loadMineSign());
 

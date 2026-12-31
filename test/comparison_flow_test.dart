@@ -7,10 +7,15 @@ import 'package:signacheck/main.dart';
 import 'package:signacheck/models/captured_signature.dart';
 import 'package:signacheck/services/signature_session.dart';
 
+import 'helpers/compare_helper.dart';
+import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
+import 'helpers/test_storage.dart';
 
 /// Phase 5 flow tests: comparison screen, replace sheet and results.
 void main() {
+  setUp(primeStorage);
+
   Future<void> pumpToDashboard(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844) * 3;
     tester.view.devicePixelRatio = 3;
@@ -18,6 +23,7 @@ void main() {
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 2700));
     await tester.pumpAndSettle();
+    await completeLogin(tester);
     await tester.drag(find.byType(ListView).first, const Offset(0, -220));
     await tester.pumpAndSettle();
   }
@@ -90,12 +96,9 @@ void main() {
     );
     expect(compareButton.onPressed, isNotNull);
 
-    // The comparison runs in a real isolate — needs real async time.
-    await tester.tap(find.widgetWithText(FilledButton, 'Compare Signatures'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 600)),
-    );
-    await tester.pumpAndSettle();
+    // The comparison and the history preview encoding both run in real
+    // isolates — wait for the results instead of guessing a delay.
+    await compareAndWaitForResults(tester);
 
     expect(find.text('Comparison Results'), findsOneWidget);
     expect(find.text('Visual similarity'), findsOneWidget);

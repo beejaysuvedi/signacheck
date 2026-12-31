@@ -13,7 +13,9 @@ import 'package:image/image.dart' as img;
 import 'package:signacheck/main.dart';
 
 import 'helpers/fake_camera_platform.dart';
+import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
+import 'helpers/test_storage.dart';
 
 // Progress lines are the point of this test: they report where each
 // evidence file came from while it runs.
@@ -31,6 +33,7 @@ import 'helpers/test_images.dart';
 ///
 /// Output goes to `$CROP_EVIDENCE_DIR`, or `test/evidence` by default.
 void main() {
+  setUp(primeStorage);
   const Size phone = Size(390, 844);
 
   Future<void> settle(WidgetTester tester) async {
@@ -67,6 +70,7 @@ void main() {
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 3200));
     await tester.pumpAndSettle();
+    await completeLogin(tester);
 
     await tester.drag(find.byType(ListView).first, const Offset(0, -260));
     await tester.pumpAndSettle();

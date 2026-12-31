@@ -56,9 +56,10 @@ class _HistoryDetailScreenState extends State<HistoryDetailScreen> {
         ) ??
         false;
 
-    if (!confirmed || !mounted) return;
+    if (!confirmed) return;
     await HistoryStore.instance.remove(widget.record.id);
-    if (mounted) Navigator.of(context).pop();
+    if (!context.mounted) return;
+    Navigator.of(context).pop();
   }
 
   void _compareAgain(BuildContext context) {

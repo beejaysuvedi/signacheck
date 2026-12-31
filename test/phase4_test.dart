@@ -5,8 +5,12 @@ import 'package:signacheck/main.dart';
 import 'package:signacheck/models/captured_signature.dart';
 import 'package:signacheck/services/signature_session.dart';
 
+import 'helpers/login_helper.dart';
+import 'helpers/test_storage.dart';
+
 /// Phase 4 flow tests: draw + upload screens.
 void main() {
+  setUp(primeStorage);
   Future<void> pumpToDashboard(WidgetTester tester) async {
     tester.view.physicalSize = const Size(390, 844) * 3;
     tester.view.devicePixelRatio = 3;
@@ -14,6 +18,7 @@ void main() {
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 2700));
     await tester.pumpAndSettle();
+    await completeLogin(tester);
     // The feature tiles sit below the fold on a 390x844 screen.
     await tester.drag(find.byType(ListView).first, const Offset(0, -220));
     await tester.pumpAndSettle();

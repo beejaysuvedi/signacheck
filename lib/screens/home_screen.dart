@@ -6,6 +6,7 @@ import '../services/app_settings.dart';
 import '../services/history_store.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
+import '../theme/verdict_style.dart';
 import '../utils/formatters.dart';
 import '../widgets/brand_logo.dart';
 import '../widgets/buttons.dart';

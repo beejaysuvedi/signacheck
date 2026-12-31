@@ -3,8 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:signacheck/main.dart';
 
+import 'helpers/login_helper.dart';
+import 'helpers/test_storage.dart';
+
 void main() {
-  testWidgets('Splash shows brand, then dashboard loads',
+  setUp(primeStorage);
+  testWidgets('Splash shows brand, then login gates the dashboard',
       (WidgetTester tester) async {
     await tester.pumpWidget(const SignaCheckApp());
 
@@ -16,6 +20,13 @@ void main() {
     // Advance past the splash delay (2.6s) plus the transition.
     await tester.pump(const Duration(milliseconds: 2700));
     await tester.pumpAndSettle();
+
+    // The login gate asks for a username and a Gmail address.
+    expect(find.text('Welcome back'), findsOneWidget);
+    expect(find.text('Username'), findsOneWidget);
+    expect(find.text('Gmail'), findsOneWidget);
+
+    await completeLogin(tester);
 
     // Dashboard content
     expect(find.text('SignaCheck'), findsWidgets);

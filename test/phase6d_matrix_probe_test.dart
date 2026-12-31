@@ -14,6 +14,15 @@ import 'package:signacheck/services/signature_processor.dart';
 ///
 /// Processed PNGs are cached in temp so re-runs are fast.
 void main() {
+  // SCRATCH diagnostic: scores 2346 real-photo pairs (runs for hours).
+  // Opt-in so `flutter test` stays fast:
+  //   flutter test --dart-define=SIGNACHECK_PROBES=true test/phase6d_matrix_probe_test.dart
+  if (!const bool.fromEnvironment('SIGNACHECK_PROBES')) {
+    test('real photo similarity matrix', () {},
+        skip: 'opt-in probe — pass --dart-define=SIGNACHECK_PROBES=true');
+    return;
+  }
+
   test('real photo similarity matrix', () {
     final Directory dir = Directory('assets/sample signature');
     final Directory cache = Directory(

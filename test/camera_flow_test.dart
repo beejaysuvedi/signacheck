@@ -9,9 +9,12 @@ import 'package:signacheck/models/captured_signature.dart';
 import 'package:signacheck/services/signature_session.dart';
 
 import 'helpers/fake_camera_platform.dart';
+import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
+import 'helpers/test_storage.dart';
 
 void main() {
+  setUp(primeStorage);
   const Size phone = Size(390, 844);
 
   Future<void> pumpAtPhoneSize(WidgetTester tester) async {
@@ -48,6 +51,7 @@ void main() {
     await tester.pumpWidget(const SignaCheckApp());
     await tester.pump(const Duration(milliseconds: 3200));
     await tester.pumpAndSettle();
+    await completeLogin(tester);
   }
 
   Future<void> openScanScreen(WidgetTester tester) async {

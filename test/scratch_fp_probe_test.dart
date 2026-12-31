@@ -9,6 +9,14 @@ import 'helpers/test_images.dart';
 
 /// SCRATCH: hunting the reported "different signatures score ~75%" case.
 void main() {
+  // SCRATCH probe: prints a score table, no assertions.
+  // Opt-in: flutter test --dart-define=SIGNACHECK_PROBES=true test/scratch_fp_probe_test.dart
+  if (!const bool.fromEnvironment('SIGNACHECK_PROBES')) {
+    test('probe thick / dense / low-res different pairs', () {},
+        skip: 'opt-in probe — pass --dart-define=SIGNACHECK_PROBES=true');
+    return;
+  }
+
   test('probe thick / dense / low-res different pairs', () {
     void m(String label, Uint8List a, Uint8List b) {
       final ComparisonResult r = SignatureComparison.compare(a, b);
