@@ -53,7 +53,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  TextField(
+                  TextFormField(
                     controller: usernameController,
                     autofocus: true,
                     textCapitalization: TextCapitalization.none,
@@ -64,7 +64,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     validator: _validateUsername,
                   ),
                   const SizedBox(height: 14),
-                  TextField(
+                  TextFormField(
                     controller: nameController,
                     textCapitalization: TextCapitalization.words,
                     decoration: const InputDecoration(
@@ -74,7 +74,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     validator: _validateName,
                   ),
                   const SizedBox(height: 14),
-                  TextField(
+                  TextFormField(
                     controller: emailController,
                     keyboardType: TextInputType.emailAddress,
                     decoration: const InputDecoration(
