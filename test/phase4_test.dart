@@ -5,6 +5,7 @@ import 'package:signacheck/main.dart';
 import 'package:signacheck/models/captured_signature.dart';
 import 'package:signacheck/services/signature_session.dart';
 
+import 'helpers/async_helper.dart';
 import 'helpers/login_helper.dart';
 import 'helpers/test_storage.dart';
 
@@ -111,11 +112,17 @@ void main() {
       findsOneWidget,
     );
 
-    // "Use" stores the capture and returns to the dashboard.
+    // "Use" stores the capture and returns to the dashboard. The photo
+    // pipeline runs in a real isolate, so wait for the pop instead of
+    // pumping blindly (see helpers/async_helper.dart).
     await tester.tap(
       find.widgetWithText(FilledButton, 'Use this signature'),
     );
-    await tester.pumpAndSettle();
+    await pumpUntil(
+      tester,
+      () => find.text('Use this signature').evaluate().isEmpty,
+      reason: 'the upload screen to close after "Use this signature"',
+    );
     expect(SignatureSession.uploaded, isNotNull);
     expect(SignatureSession.uploaded!.source, SignatureSource.uploaded);
     expect(find.text('Smart Signature Comparison'), findsOneWidget);

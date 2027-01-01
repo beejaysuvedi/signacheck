@@ -230,13 +230,17 @@ void main() {
     expect(find.text('100%'), findsOneWidget); // match rate
 
     // A third comparison is saved while the tab is open (what the
-    // comparison screen does) — every figure moves.
-    await HistoryStore.instance.add(
-      makeRecord(
-        id: '',
-        verdict: ComparisonVerdict.different,
-        similarity: 40,
-        when: DateTime(2026, 12, 22, 16, 45),
+    // comparison screen does) — every figure moves. The write encodes
+    // in an isolate, so it needs a real-async window (see
+    // helpers/async_helper.dart).
+    await tester.runAsync(
+      () => HistoryStore.instance.add(
+        makeRecord(
+          id: '',
+          verdict: ComparisonVerdict.different,
+          similarity: 40,
+          when: DateTime(2026, 12, 22, 16, 45),
+        ),
       ),
     );
     await tester.pump();

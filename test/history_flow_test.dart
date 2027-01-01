@@ -8,6 +8,7 @@ import 'package:signacheck/services/history_store.dart';
 import 'package:signacheck/services/signature_comparison.dart';
 import 'package:signacheck/services/signature_session.dart';
 
+import 'helpers/async_helper.dart';
 import 'helpers/compare_helper.dart';
 import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
@@ -221,16 +222,23 @@ void main() {
         matching: find.text('Delete'),
       ),
     );
-    await tester.pumpAndSettle();
+    // The store persists through an isolate, so wait for the list to
+    // rebuild instead of pumping blindly (see helpers/async_helper.dart).
+    await pumpUntil(
+      tester,
+      () => find.text('No comparisons yet').evaluate().isNotEmpty,
+      reason: 'the empty history list after deleting the record',
+    );
 
     // Back on the (now empty) list, and the store agrees.
     expect(find.text('No comparisons yet'), findsOneWidget);
     expect(find.text('Nothing saved yet'), findsOneWidget);
     expect(HistoryStore.instance.isEmpty, isTrue);
 
-    // The deletion was persisted, not just dropped from memory.
+    // The deletion was persisted, not just dropped from memory. The
+    // reload decodes in an isolate, which needs a real-async window.
     HistoryStore.instance.resetForTest();
-    await HistoryStore.instance.ensureLoaded();
+    await tester.runAsync(() => HistoryStore.instance.ensureLoaded());
     expect(HistoryStore.instance.isEmpty, isTrue);
   });
 
@@ -267,14 +275,18 @@ void main() {
     expect(find.text('No comparisons yet'), findsOneWidget);
 
     // A record saved while the app runs shows up immediately (this is
-    // what the comparison screen does after a compare).
-    final ComparisonRecord stored = await HistoryStore.instance.add(
-      makeRecord(
-        id: '',
-        verdict: ComparisonVerdict.similar,
-        similarity: 84,
+    // what the comparison screen does after a compare). The write
+    // encodes in an isolate, so it needs a real-async window (see
+    // helpers/async_helper.dart).
+    final ComparisonRecord stored = (await tester.runAsync(
+      () => HistoryStore.instance.add(
+        makeRecord(
+          id: '',
+          verdict: ComparisonVerdict.similar,
+          similarity: 84,
+        ),
       ),
-    );
+    ))!;
     await tester.pump();
     expect(stored.id, 'SC-1001');
     expect(find.text('Comparison SC-1001'), findsOneWidget);
@@ -284,7 +296,8 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
     HistoryStore.instance.resetForTest();
-    await HistoryStore.instance.ensureLoaded();
+    // The reload decodes in an isolate too — same real-async window.
+    await tester.runAsync(() => HistoryStore.instance.ensureLoaded());
     expect(HistoryStore.instance.records.single.id, 'SC-1001');
 
     await tester.pumpWidget(const SignaCheckApp());
@@ -331,7 +344,9 @@ void main() {
     expect(find.text('2 comparisons saved'), findsOneWidget);
     expect(HistoryStore.instance.count, 2);
 
-    // Confirming wipes the list and the store.
+    // Confirming wipes the list and the store. The store persists
+    // through an isolate, so wait for the empty state instead of
+    // pumping blindly (see helpers/async_helper.dart).
     await tester.tap(find.widgetWithText(TextButton, 'Clear'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -340,7 +355,11 @@ void main() {
         matching: find.text('Clear'),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpUntil(
+      tester,
+      () => find.text('No comparisons yet').evaluate().isNotEmpty,
+      reason: 'the empty history list after clearing',
+    );
 
     expect(find.text('No comparisons yet'), findsOneWidget);
     expect(find.text('Nothing saved yet'), findsOneWidget);

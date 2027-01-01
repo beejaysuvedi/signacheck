@@ -69,9 +69,12 @@ class HistoryStore extends ChangeNotifier {
       // Decoding runs in an isolate: the payload holds up to [maxRecords]
       // records with three base64 images each, and `jsonDecode` plus
       // `base64Decode` over that is far too much work for the thread that
-      // is drawing the screen triggering the load.
+      // is drawing the screen triggering the load. An empty history (the
+      // fresh-install case) has nothing to decode, so it skips the spawn.
       final ({List<ComparisonRecord> records, int bytes}) decoded =
-          await Isolate.run(() => decodeHistoryPayload(raw));
+          raw.isEmpty
+              ? (records: const <ComparisonRecord>[], bytes: 0)
+              : await Isolate.run(() => decodeHistoryPayload(raw));
 
       _records = decoded.records;
       _storageBytes = decoded.bytes;
@@ -145,9 +148,11 @@ class HistoryStore extends ChangeNotifier {
       // Encoding happens in an isolate: three base64 images per record
       // times [maxRecords] records is a multi-millisecond payload, and it
       // used to run on the UI thread right as the results screen opened.
-      final ({String payload, int bytes}) encoded = await Isolate.run(
-        () => encodeHistoryPayload(snapshot),
-      );
+      // Clearing the history leaves nothing to encode, so that case
+      // writes the empty list directly instead of spawning an isolate.
+      final ({String payload, int bytes}) encoded = snapshot.isEmpty
+          ? (payload: '[]', bytes: 2)
+          : await Isolate.run(() => encodeHistoryPayload(snapshot));
       _storageBytes = snapshot.isEmpty ? 0 : encoded.bytes;
 
       await prefs.setString(_recordsKey, encoded.payload);

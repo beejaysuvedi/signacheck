@@ -9,6 +9,7 @@ import 'package:signacheck/services/history_store.dart';
 import 'package:signacheck/services/signature_comparison.dart';
 import 'package:signacheck/services/signature_session.dart';
 
+import 'helpers/async_helper.dart';
 import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
 import 'helpers/test_storage.dart';
@@ -183,7 +184,9 @@ void main() {
     expect(HistoryStore.instance.count, 2);
     expect(find.textContaining('2 · '), findsOneWidget);
 
-    // Confirming wipes the store and the row reports "None".
+    // Confirming wipes the store and the row reports "None". The store
+    // persists through an isolate, so wait for the snackbar instead of
+    // pumping blindly (see helpers/async_helper.dart).
     await tester.tap(find.text('Clear history'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -192,7 +195,11 @@ void main() {
         matching: find.text('Clear'),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpUntil(
+      tester,
+      () => find.text('History cleared.').evaluate().isNotEmpty,
+      reason: 'the "History cleared." snackbar',
+    );
 
     expect(find.text('History cleared.'), findsOneWidget);
     expect(HistoryStore.instance.isEmpty, isTrue);

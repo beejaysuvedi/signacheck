@@ -12,6 +12,7 @@ import 'package:signacheck/models/captured_signature.dart';
 import 'package:signacheck/services/signature_session.dart';
 import 'package:signacheck/utils/app_assets.dart';
 
+import 'helpers/async_helper.dart';
 import 'helpers/fake_camera_platform.dart';
 import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
@@ -141,7 +142,14 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Use this signature'));
-    await tester.pumpAndSettle();
+    // "Use this signature" runs the photo pipeline in a real isolate, so
+    // wait for the screen to pop back instead of pumping blindly (see
+    // helpers/async_helper.dart).
+    await pumpUntil(
+      tester,
+      () => find.text('Use this signature').evaluate().isEmpty,
+      reason: 'the upload screen to close after "Use this signature"',
+    );
   }
 
   /// Drives the scan screen: shutter → check crop → accept → use.

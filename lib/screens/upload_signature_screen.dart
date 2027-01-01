@@ -111,7 +111,19 @@ class _UploadSignatureScreenState extends State<UploadSignatureScreen> {
     // Off the UI thread: decoding, stretching and re-encoding a
     // full-resolution photo blocks for seconds, which is exactly what
     // Android reports as an ANR ("SignaCheck isn't responding").
-    final Uint8List enhanced = await enhanceInBackground(bytes);
+    final Uint8List enhanced;
+    try {
+      enhanced = await enhanceInBackground(bytes);
+    } catch (_) {
+      // The isolate itself failed to spawn or reply (the device was
+      // under memory pressure, for example). The image pipeline's own
+      // errors are already handled inside [enhanceSignature]; this is
+      // the last line of defence so the button can never stay stuck
+      // on its spinner — keep the picked image and let the user retry.
+      if (mounted) setState(() => _enhancing = false);
+      _showMessage('Could not process that image. Please try again.');
+      return;
+    }
 
     // Save first: the capture must survive the screen being popped or
     // disposed while the isolate was working.
