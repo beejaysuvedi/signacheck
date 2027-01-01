@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -35,6 +36,16 @@ class HistoryStore extends ChangeNotifier {
   bool _loaded = false;
   Future<void>? _loading;
 
+  /// Bytes the persisted payload last occupied, measured by whichever
+  /// isolate encoded or decoded it. Reading it is free: encoding the whole
+  /// history on the UI thread (as a sync getter used to) janks every
+  /// screen that shows it.
+  int _storageBytes = 0;
+
+  /// Serialises writes so two quick mutations can never encode — or write
+  /// the same list twice — at the same time.
+  Future<void> _pendingWrite = Future<void>.value();
+
   /// True once the first load attempt has finished (successfully or not).
   bool get isLoaded => _loaded;
 
@@ -53,27 +64,22 @@ class HistoryStore extends ChangeNotifier {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       final int sequence = prefs.getInt(_sequenceKey) ?? _firstSequence;
-      final String? raw = prefs.getString(_recordsKey);
-      final List<ComparisonRecord> loaded = <ComparisonRecord>[];
+      final String raw = prefs.getString(_recordsKey) ?? '';
 
-      final Object? decoded = raw == null || raw.isEmpty ? null : jsonDecode(raw);
-      if (decoded is List) {
-        for (final Object? item in decoded) {
-          if (item is! Map) continue;
-          try {
-            loaded.add(
-              ComparisonRecord.fromJson(Map<String, dynamic>.from(item)),
-            );
-          } on FormatException {
-            // Skip a single unreadable entry instead of losing the rest.
-          }
-        }
-      }
+      // Decoding runs in an isolate: the payload holds up to [maxRecords]
+      // records with three base64 images each, and `jsonDecode` plus
+      // `base64Decode` over that is far too much work for the thread that
+      // is drawing the screen triggering the load.
+      final ({List<ComparisonRecord> records, int bytes}) decoded =
+          await Isolate.run(() => decodeHistoryPayload(raw));
 
-      _records = loaded;
+      _records = decoded.records;
+      _storageBytes = decoded.bytes;
       _sequence = sequence < _firstSequence ? _firstSequence : sequence;
     } catch (_) {
       // No usable storage (unit tests, restricted platforms): start empty.
+      _records = <ComparisonRecord>[];
+      _storageBytes = 0;
     }
     _loaded = true;
     notifyListeners();
@@ -119,29 +125,32 @@ class HistoryStore extends ChangeNotifier {
   }
 
   /// Bytes the saved history currently occupies on disk (approximate).
-  int get storageBytes {
-    if (_records.isEmpty) return 0;
-    try {
-      final String payload = jsonEncode(
-        _records.map((ComparisonRecord record) => record.toJson()).toList(),
-      );
-      return utf8.encode(payload).length;
-    } on Object {
-      return 0;
-    }
-  }
+  ///
+  /// Free to read: the size is measured by the isolate that encodes the
+  /// payload, never by encoding again on the UI thread.
+  int get storageBytes => _storageBytes;
 
-  Future<void> _persist() async {
+  /// Queues the write behind any write already in flight, so mutations
+  /// are applied in order and only one encode runs at a time.
+  Future<void> _persist() =>
+      _pendingWrite = _pendingWrite.then<void>((_) => _write());
+
+  Future<void> _write() async {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString(
-        _recordsKey,
-        jsonEncode(
-          _records
-              .map((ComparisonRecord record) => record.toJson())
-              .toList(growable: false),
-        ),
+      final List<ComparisonRecord> snapshot = List<ComparisonRecord>.unmodifiable(
+        _records,
       );
+
+      // Encoding happens in an isolate: three base64 images per record
+      // times [maxRecords] records is a multi-millisecond payload, and it
+      // used to run on the UI thread right as the results screen opened.
+      final ({String payload, int bytes}) encoded = await Isolate.run(
+        () => encodeHistoryPayload(snapshot),
+      );
+      _storageBytes = snapshot.isEmpty ? 0 : encoded.bytes;
+
+      await prefs.setString(_recordsKey, encoded.payload);
       await prefs.setInt(_sequenceKey, _sequence);
     } catch (_) {
       // Best effort: the in-memory history still works for this session.
@@ -153,16 +162,58 @@ class HistoryStore extends ChangeNotifier {
   void resetForTest() {
     _records = <ComparisonRecord>[];
     _sequence = _firstSequence;
+    _storageBytes = 0;
     _loaded = false;
     _loading = null;
+    _pendingWrite = Future<void>.value();
   }
 
   /// Test hook: install records without touching storage.
   @visibleForTesting
   void seedForTest(List<ComparisonRecord> records) {
     _records = List<ComparisonRecord>.unmodifiable(records);
+    _storageBytes = records.isEmpty ? 0 : encodeHistoryPayload(records).bytes;
     _loaded = true;
     _loading = Future<void>.value();
     notifyListeners();
   }
+}
+
+/// Decodes the persisted payload away from the UI thread.
+///
+/// Returns the records plus the payload's size in bytes, so the caller
+/// never has to encode or measure it again on the thread that draws.
+({List<ComparisonRecord> records, int bytes}) decodeHistoryPayload(
+  String raw,
+) {
+  if (raw.isEmpty) {
+    return (records: const <ComparisonRecord>[], bytes: 0);
+  }
+
+  final Object? decoded = jsonDecode(raw);
+  final List<ComparisonRecord> loaded = <ComparisonRecord>[];
+  if (decoded is List) {
+    for (final Object? item in decoded) {
+      if (item is! Map) continue;
+      try {
+        loaded.add(ComparisonRecord.fromJson(Map<String, dynamic>.from(item)));
+      } on FormatException {
+        // Skip a single unreadable entry instead of losing the rest.
+      }
+    }
+  }
+  return (records: loaded, bytes: utf8.encode(raw).length);
+}
+
+/// Encodes every record (base64 previews included) away from the UI
+/// thread; see [decodeHistoryPayload].
+({String payload, int bytes}) encodeHistoryPayload(
+  List<ComparisonRecord> records,
+) {
+  final String payload = jsonEncode(
+    records
+        .map((ComparisonRecord record) => record.toJson())
+        .toList(growable: false),
+  );
+  return (payload: payload, bytes: utf8.encode(payload).length);
 }

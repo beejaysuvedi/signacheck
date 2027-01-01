@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'signature_comparison.dart';
@@ -87,17 +88,20 @@ class SignatureApi {
           'Basic ${base64Encode(utf8.encode('$user:$pass'))}',
         );
       }
-      request.write(
-        jsonEncode(<String, String>{
-          'imageA': base64Encode(imageA),
-          'imageB': base64Encode(imageB),
-        }),
+      // Two full-size images become megabytes of base64; building the body
+      // in an isolate keeps the UI thread free while the request is
+      // prepared (and the write itself is a stream, never a blocking send).
+      final String body = await Isolate.run(
+        () => encodeCompareBody(imageA, imageB),
       );
+      request.write(body);
       final HttpClientResponse response =
           await request.close().timeout(requestTimeout);
       status = response.statusCode;
-      final String body = await utf8.decoder.bind(response).join();
-      decoded = body.isEmpty ? null : jsonDecode(body);
+      final String text = await utf8.decoder.bind(response).join();
+      decoded = text.isEmpty
+          ? null
+          : await Isolate.run(() => decodeJson(text));
     } on TimeoutException {
       throw const SignatureApiException(
         'The comparison service did not answer in time.',
@@ -144,7 +148,7 @@ class SignatureApi {
   /// Closes the underlying connection pool.
   void close() => _client.close(force: true);
 
-  ComparisonResult _mapResult(Map<String, dynamic> json) {
+  Future<ComparisonResult> _mapResult(Map<String, dynamic> json) async {
     final Map<String, dynamic> subScores =
         json['subScores'] as Map<String, dynamic>? ?? <String, dynamic>{};
     final Map<String, dynamic> frame =
@@ -175,7 +179,9 @@ class SignatureApi {
       aspectB: read(frame, 'aspectB', 0),
       centroidOffsetX: read(frame, 'centroidOffsetX', 0),
       centroidOffsetY: read(frame, 'centroidOffsetY', 0),
-      differencePng: base64Decode(overlay),
+      // The overlay is another base64 blob of a full-size image: decode it
+      // off the UI thread like the request body.
+      differencePng: await Isolate.run(() => decodeOverlay(overlay)),
       verdictOverride: _verdict(json['verdict'] as String?),
     );
   }
@@ -203,3 +209,24 @@ class SignatureApiException implements Exception {
   @override
   String toString() => 'SignatureApiException: $message';
 }
+
+// ---------------------------------------------------------------------------
+// Isolate entry points
+//
+// Encoding and decoding megabytes of base64 on the UI thread stalls the
+// frame the request is fired from; each of these is a pure function of its
+// arguments, so it can run in an isolate on its own.
+// ---------------------------------------------------------------------------
+
+/// JSON body for `POST /api/compare`: both images base64-encoded.
+String encodeCompareBody(Uint8List imageA, Uint8List imageB) =>
+    jsonEncode(<String, String>{
+      'imageA': base64Encode(imageA),
+      'imageB': base64Encode(imageB),
+    });
+
+/// Parses a compare-response body (or `null` for an empty one).
+Object? decodeJson(String text) => jsonDecode(text);
+
+/// Turns the base64 difference overlay back into PNG bytes.
+Uint8List decodeOverlay(String overlay) => base64Decode(overlay);

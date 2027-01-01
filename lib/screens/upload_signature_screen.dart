@@ -1,3 +1,5 @@
+import 'dart:isolate';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -29,6 +31,12 @@ class _UploadSignatureScreenState extends State<UploadSignatureScreen> {
   Uint8List? _bytes;
   String? _sourceLabel;
   bool _picking = false;
+
+  /// True while the photo pipeline runs. A full-resolution gallery photo
+  /// takes seconds to process, so the button is disabled and shows a
+  /// spinner for the whole run — the UI stays alive and a second tap
+  /// cannot start a duplicate run.
+  bool _enhancing = false;
 
   // -------------------------------------------------------------------------
   // Selection
@@ -95,32 +103,30 @@ class _UploadSignatureScreenState extends State<UploadSignatureScreen> {
     SignatureSession.clear(SignatureSource.uploaded);
   }
 
-  void _useSignature() {
+  Future<void> _useSignature() async {
     final Uint8List? bytes = _bytes;
-    if (bytes == null) return;
+    if (bytes == null || _enhancing) return;
+    setState(() => _enhancing = true);
 
+    // Off the UI thread: decoding, stretching and re-encoding a
+    // full-resolution photo blocks for seconds, which is exactly what
+    // Android reports as an ANR ("SignaCheck isn't responding").
+    final Uint8List enhanced = await enhanceInBackground(bytes);
+
+    // Save first: the capture must survive the screen being popped or
+    // disposed while the isolate was working.
     SignatureSession.capture(
       CapturedSignature(
-        bytes: _enhance(bytes),
+        bytes: enhanced,
         source: SignatureSource.uploaded,
         capturedAt: DateTime.now(),
       ),
     );
+
+    if (!mounted) return;
+    setState(() => _enhancing = false);
     _showMessage('Signature saved');
     Navigator.of(context).maybePop();
-  }
-
-  /// Gallery images reach the comparison as the same enhanced PNG a
-  /// camera scan produces: [SignatureProcessor.process] bakes the EXIF
-  /// orientation, stretches the paper to white and trims the margins —
-  /// one shared photo pipeline for both capture routes. Files the
-  /// pipeline cannot read keep their original bytes, exactly as before.
-  Uint8List _enhance(Uint8List bytes) {
-    try {
-      return SignatureProcessor.process(bytes).png;
-    } catch (_) {
-      return bytes;
-    }
   }
 
   void _showMessage(String text) {
@@ -318,9 +324,43 @@ class _UploadSignatureScreenState extends State<UploadSignatureScreen> {
         PrimaryButton(
           label: 'Use this signature',
           icon: Icons.check_rounded,
-          onPressed: _useSignature,
+          loading: _enhancing,
+          onPressed: _enhancing ? null : _useSignature,
         ),
       ],
     );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Isolate entry point
+// ---------------------------------------------------------------------------
+
+/// Runs the shared photo pipeline for a gallery image in a background
+/// isolate.
+///
+/// Gallery images reach the comparison as the same enhanced PNG a camera
+/// scan produces: [SignatureProcessor.process] bakes the EXIF orientation,
+/// stretches the paper to white and trims the margins — one shared photo
+/// pipeline for both capture routes. A full-resolution photo costs seconds
+/// of CPU to decode, stretch and re-encode; doing that on the UI thread
+/// froze the app long enough for Android to raise the "SignaCheck isn't
+/// responding" (ANR) dialog, so it now runs off-thread exactly like the
+/// camera route already did.
+///
+/// The closure captures only the byte list, which is why it is safe to
+/// send across an isolate boundary.
+Future<Uint8List> enhanceInBackground(Uint8List bytes) =>
+    Isolate.run(() => enhanceSignature(bytes));
+
+/// The pure (isolate-safe) part of [enhanceInBackground].
+///
+/// Files the pipeline cannot read keep their original bytes, exactly as
+/// the synchronous version did.
+Uint8List enhanceSignature(Uint8List bytes) {
+  try {
+    return SignatureProcessor.process(bytes).png;
+  } catch (_) {
+    return bytes;
   }
 }
