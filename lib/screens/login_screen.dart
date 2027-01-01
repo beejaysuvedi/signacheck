@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../navigation/app_router.dart';
+import '../services/app_analytics.dart';
 import '../services/app_settings.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
@@ -108,6 +109,8 @@ class _LoginScreenState extends State<LoginScreen> {
     await Future<void>.delayed(const Duration(milliseconds: 350));
     if (!mounted) return;
 
+    unawaited(AppAnalytics.loginCompleted());
+    unawaited(AppAnalytics.accountRegistered());
     Navigator.of(context).pushReplacementNamed(AppRoutes.shell);
   }
 

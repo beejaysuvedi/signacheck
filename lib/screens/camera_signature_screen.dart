@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 
 import 'package:camera/camera.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/captured_signature.dart';
+import '../services/app_analytics.dart';
 import '../services/camera_crop.dart';
 import '../services/signature_processor.dart';
 import '../services/signature_session.dart';
@@ -337,6 +339,7 @@ class _CameraSignatureScreenState extends State<CameraSignatureScreen> {
         _processed = result;
         _stage = _Stage.preview;
       });
+      unawaited(AppAnalytics.cameraScanCompleted());
     } on FormatException {
       if (!mounted) return;
       setState(() => _stage = failedStage);

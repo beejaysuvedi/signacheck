@@ -1,17 +1,33 @@
-# signacheck
+# SignaCheck
 
-A new Flutter project.
+**A Smart Handwritten Signature Comparison Application**
 
-## Getting Started
+SignaCheck is a Flutter-based mobile application designed to compare two handwritten signatures and provide a visual similarity assessment. It helps users examine signature differences through image processing, comparison results and visual difference maps.
 
-This project is a starting point for a Flutter application.
+The application supports multiple ways to provide signature samples, including drawing, uploading images and capturing signatures using a camera.
 
-A few resources to get you started if this is your first Flutter project:
+> **Important:** SignaCheck provides image-based similarity analysis. It does not establish a person's identity, prove document authenticity or replace professional forensic examination.
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+---
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Overview
+
+SignaCheck aims to make handwritten signature comparison more accessible through a simple, modern and user-friendly mobile interface.
+
+Users can provide two signature samples, process them and view a comparison result with a similarity score, comparison verdict and visual representation of differences.
+
+## Features
+
+### 1. Multiple Signature Input Methods
+
+Users can provide signature samples using three methods:
+
+- **Draw:** Create a signature directly inside the application.
+- **Upload:** Select an existing signature image from the device gallery.
+- **Camera Scan:** Capture a handwritten signature using the device camera.
+
+Each signature slot can be managed independently, allowing users to use different input methods for Signature A and Signature B.
+
+### 2. Image Processing
+
+- Signature image

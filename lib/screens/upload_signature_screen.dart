@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../models/captured_signature.dart';
+import '../services/app_analytics.dart';
 import '../services/signature_processor.dart';
 import '../services/signature_session.dart';
 import '../theme/app_colors.dart';
@@ -134,6 +136,7 @@ class _UploadSignatureScreenState extends State<UploadSignatureScreen> {
         capturedAt: DateTime.now(),
       ),
     );
+    unawaited(AppAnalytics.signatureUploaded());
 
     if (!mounted) return;
     setState(() => _enhancing = false);

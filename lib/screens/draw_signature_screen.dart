@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -6,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../models/captured_signature.dart';
+import '../services/app_analytics.dart';
 import '../services/signature_session.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
@@ -118,6 +120,7 @@ class _DrawSignatureScreenState extends State<DrawSignatureScreen> {
           capturedAt: DateTime.now(),
         ),
       );
+      unawaited(AppAnalytics.signatureDrawn());
       _showMessage('Signature captured');
     } catch (_) {
       if (!mounted) return;

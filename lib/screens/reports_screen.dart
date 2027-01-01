@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../models/comparison_record.dart';
 import '../navigation/app_router.dart';
+import '../services/app_analytics.dart';
 import '../services/history_store.dart';
 import '../services/signature_comparison.dart';
 import '../theme/app_colors.dart';
@@ -34,6 +37,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
   Future<void> _copyReport(List<ComparisonRecord> records) async {
     final String report = buildReport(records, now: Formatters.now());
     await Clipboard.setData(ClipboardData(text: report));
+    unawaited(AppAnalytics.reportGenerated());
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(

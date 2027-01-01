@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:isolate';
 import 'dart:typed_data';
 
@@ -7,6 +8,7 @@ import '../models/captured_signature.dart';
 import '../models/comparison_arguments.dart';
 import '../models/comparison_record.dart';
 import '../navigation/app_router.dart';
+import '../services/app_analytics.dart';
 import '../services/app_settings.dart';
 import '../services/history_recorder.dart';
 import '../services/history_store.dart';
@@ -330,12 +332,21 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
       _comparing = true;
       _error = null;
     });
+    unawaited(AppAnalytics.comparisonStarted(
+      methodA: a.source.name,
+      methodB: b.source.name,
+    ));
 
     try {
       final ComparisonResult result = await _runComparison(
         bytesA,
         bytesB,
       );
+      unawaited(AppAnalytics.comparisonCompleted(
+        methodA: a.source.name,
+        methodB: b.source.name,
+        success: true,
+      ));
       if (!mounted) return;
       await _saveToHistory(a, b, result);
       if (!mounted) return;
@@ -348,8 +359,18 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
         ),
       );
     } on ComparisonException catch (error) {
+      unawaited(AppAnalytics.comparisonCompleted(
+        methodA: a.source.name,
+        methodB: b.source.name,
+        success: false,
+      ));
       if (mounted) setState(() => _error = error.message);
     } catch (_) {
+      unawaited(AppAnalytics.comparisonCompleted(
+        methodA: a.source.name,
+        methodB: b.source.name,
+        success: false,
+      ));
       if (mounted) {
         setState(() {
           _error =

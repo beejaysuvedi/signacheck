@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../models/comparison_record.dart';
 import '../navigation/app_router.dart';
+import '../services/app_analytics.dart';
 import '../services/history_store.dart';
 import '../services/signature_comparison.dart';
 import '../theme/app_colors.dart';
@@ -32,6 +35,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   void initState() {
     super.initState();
     HistoryStore.instance.ensureLoaded();
+    unawaited(AppAnalytics.comparisonHistoryViewed());
   }
 
   Future<void> _confirmClear(BuildContext context) async {

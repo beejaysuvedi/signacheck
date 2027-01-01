@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../models/captured_signature.dart';
 import '../models/comparison_arguments.dart';
 import '../navigation/app_router.dart';
+import '../services/app_analytics.dart';
 import '../services/signature_comparison.dart';
 import '../theme/app_colors.dart';
 import '../theme/app_spacing.dart';
@@ -174,6 +176,14 @@ class _DifferenceOverlayState extends State<_DifferenceOverlay> {
   /// The map first: it is the section's reason to exist.
   _DifferenceView _view = _DifferenceView.map;
 
+  @override
+  void initState() {
+    super.initState();
+    // The map is the default tab, so opening the overlay shows it once;
+    // switching back to it later is recorded in [_viewTab].
+    unawaited(AppAnalytics.differenceMapViewed());
+  }
+
   /// Shown with the map so nobody mistakes the generated colours for ink
   /// that was in the original photos.
   static const String _mapNote =
@@ -199,7 +209,14 @@ class _DifferenceOverlayState extends State<_DifferenceOverlay> {
   Widget _viewTab(_DifferenceView view, String label) {
     final bool selected = _view == view;
     return InkWell(
-      onTap: () => setState(() => _view = view),
+      onTap: () {
+        // Count only a genuine switch back to the map as a view; the
+        // initial opening is recorded in initState.
+        if (view == _DifferenceView.map && _view != view) {
+          unawaited(AppAnalytics.differenceMapViewed());
+        }
+        setState(() => _view = view);
+      },
       borderRadius: BorderRadius.circular(AppRadius.pill),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 8),
