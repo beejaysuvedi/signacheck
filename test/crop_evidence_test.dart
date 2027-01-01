@@ -12,6 +12,7 @@ import 'package:image/image.dart' as img;
 
 import 'package:signacheck/main.dart';
 
+import 'helpers/async_helper.dart';
 import 'helpers/fake_camera_platform.dart';
 import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
@@ -80,7 +81,15 @@ void main() {
     final Size preview = tester.getSize(find.byType(CameraPreview));
 
     await tester.tap(find.byKey(const ValueKey('camera-shutter')));
-    await settle(tester);
+    // The crop runs in a real isolate and the review is built when it
+    // finishes — a fixed delay expires under load, so poll for the
+    // cropped preview instead (see helpers/async_helper.dart).
+    await pumpUntil(
+      tester,
+      () =>
+          find.byKey(const ValueKey('cropped-preview')).evaluate().isNotEmpty,
+      reason: 'the cropped preview after the shutter',
+    );
 
     // The cropped result the screen hands to the processor.
     final Image croppedWidget = tester.widget<Image>(

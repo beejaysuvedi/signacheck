@@ -8,6 +8,7 @@ import 'package:signacheck/main.dart';
 import 'package:signacheck/models/captured_signature.dart';
 import 'package:signacheck/services/signature_session.dart';
 
+import 'helpers/async_helper.dart';
 import 'helpers/fake_camera_platform.dart';
 import 'helpers/login_helper.dart';
 import 'helpers/test_images.dart';
@@ -132,8 +133,17 @@ void main() {
     expect(find.text('Adjust Crop'), findsOneWidget);
     expect(find.byKey(const ValueKey('original-with-guide')), findsNothing);
 
+    // Processing runs in a real isolate and shows an indeterminate
+    // spinner while it works, so wait for the preview instead of
+    // pumping blindly (a fixed delay expires under load and
+    // pumpAndSettle then spins on the spinner until it times out —
+    // see helpers/async_helper.dart).
     await tester.tap(find.byKey(const ValueKey('process-signature')));
-    await settle(tester);
+    await pumpUntil(
+      tester,
+      () => find.byKey(const ValueKey('processed-preview')).evaluate().isNotEmpty,
+      reason: 'the processed preview after "Process signature"',
+    );
 
     expect(find.byKey(const ValueKey('processed-preview')), findsOneWidget);
 
