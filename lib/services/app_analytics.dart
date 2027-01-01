@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../firebase_options.dart';
 
 /// Privacy-conscious facade over Firebase Analytics and Crashlytics.
 ///
@@ -26,6 +30,44 @@ class AppAnalytics {
 
   /// Once-per-install flag guarding [accountRegistered].
   static const String _registeredKey = 'analytics.accountRegistered';
+
+  /// Boots Firebase and installs the Crashlytics error hooks. Called
+  /// once from `main()` before `runApp`.
+  ///
+  /// Never throws and never delays the app meaningfully: if the
+  /// configuration is missing or invalid the app runs exactly as
+  /// before, simply without telemetry. Collection settings follow the
+  /// Firebase Console defaults (no forced opt-in or opt-out is written
+  /// on the device).
+  static Future<bool> initialize() async {
+    try {
+      await Firebase.initializeApp(
+        options: DefaultFirebaseOptions.currentPlatform,
+      );
+    } catch (_) {
+      // Missing or unusable configuration: continue without Firebase.
+      return false;
+    }
+
+    try {
+      // Flutter framework errors (build/layout/render exceptions).
+      FlutterError.onError = (FlutterErrorDetails details) {
+        unawaited(recordFlutterError(details));
+        // Keep the normal console output for the running app.
+        FlutterError.presentError(details);
+      };
+      // Uncaught asynchronous errors (Dart zone errors).
+      PlatformDispatcher.instance.onError = (Object error, StackTrace stack) {
+        unawaited(recordError(error, stack, fatal: true));
+        return true; // handled — the app keeps running.
+      };
+    } catch (_) {
+      // Hook installation must never break startup either.
+    }
+
+    unawaited(appOpened());
+    return true;
+  }
 
   /// Sends [name] with optional primitive [parameters]; returns whether
   /// the SDK accepted it. Never throws.
