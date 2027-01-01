@@ -142,12 +142,13 @@ void main() {
     );
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, 'Use this signature'));
-    // "Use this signature" runs the photo pipeline in a real isolate, so
-    // wait for the screen to pop back instead of pumping blindly (see
-    // helpers/async_helper.dart).
+    // "Use this signature" runs the photo pipeline in a real isolate and
+    // swaps the button label for a spinner while it works, so wait for
+    // the route itself to go (the AppBar title disappears with it)
+    // instead of pumping blindly (see helpers/async_helper.dart).
     await pumpUntil(
       tester,
-      () => find.text('Use this signature').evaluate().isEmpty,
+      () => find.text('Upload Signature').evaluate().isEmpty,
       reason: 'the upload screen to close after "Use this signature"',
     );
   }

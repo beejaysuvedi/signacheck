@@ -113,14 +113,16 @@ void main() {
     );
 
     // "Use" stores the capture and returns to the dashboard. The photo
-    // pipeline runs in a real isolate, so wait for the pop instead of
-    // pumping blindly (see helpers/async_helper.dart).
+    // pipeline runs in a real isolate and swaps the button label for a
+    // spinner while it works, so wait for the upload screen's own
+    // content to leave ("Preview" lives only there) instead of pumping
+    // blindly (see helpers/async_helper.dart).
     await tester.tap(
       find.widgetWithText(FilledButton, 'Use this signature'),
     );
     await pumpUntil(
       tester,
-      () => find.text('Use this signature').evaluate().isEmpty,
+      () => find.text('Preview').evaluate().isEmpty,
       reason: 'the upload screen to close after "Use this signature"',
     );
     expect(SignatureSession.uploaded, isNotNull);
