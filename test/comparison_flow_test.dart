@@ -28,6 +28,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Drags the results list down until [finder] has been built, so tests
+  /// don't depend on exact pixel offsets as sections grow.
+  Future<void> scrollTo(WidgetTester tester, Finder finder) async {
+    final Finder list = find.byType(ListView).first;
+    for (int i = 0; i < 30 && finder.evaluate().isEmpty; i++) {
+      await tester.drag(list, const Offset(0, -60));
+      await tester.pumpAndSettle();
+    }
+    // Built is not the same as on screen: the cache extent keeps off-screen
+    // children alive, so settle the target in the viewport before tapping it.
+    if (finder.evaluate().isNotEmpty) {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+    }
+  }
+
   CapturedSignature capture(Uint8List bytes, SignatureSource source) =>
       CapturedSignature(
         bytes: bytes,
@@ -104,25 +120,26 @@ void main() {
     expect(find.text('Visual similarity'), findsOneWidget);
     expect(find.textContaining('%'), findsWidgets);
     expect(find.text('Where they differ'), findsOneWidget);
+    // The non-authenticity disclaimer is always present.
+    expect(find.text('Similarity is not proof'), findsOneWidget);
+
+    // The tab row, note and legend push the metrics below the fold.
+    await scrollTo(tester, find.text('Position difference'));
     expect(find.text('Difference metrics'), findsOneWidget);
     expect(find.text('Shape difference'), findsOneWidget);
     expect(find.text('Size difference'), findsOneWidget);
     expect(find.text('Position difference'), findsOneWidget);
-    // The non-authenticity disclaimer is always present.
-    expect(find.text('Similarity is not proof'), findsOneWidget);
 
     // The originals, explanation and actions sit below the fold.
-    await tester.drag(find.byType(ListView).first, const Offset(0, -320));
-    await tester.pumpAndSettle();
-    expect(find.text('Signatures compared'), findsOneWidget);
+    await scrollTo(tester, find.text('B · Uploaded'));
     expect(find.text('A · Drawn'), findsOneWidget);
     expect(find.text('B · Uploaded'), findsOneWidget);
 
-    await tester.drag(find.byType(ListView).first, const Offset(0, -340));
-    await tester.pumpAndSettle();
+    await scrollTo(tester, find.text('What this means'));
     expect(find.text('What this means'), findsOneWidget);
 
     // Compare again pops back to the comparison screen with both slots.
+    await scrollTo(tester, find.widgetWithText(FilledButton, 'Compare again'));
     await tester.tap(find.widgetWithText(FilledButton, 'Compare again'));
     await tester.pumpAndSettle();
     expect(find.text('Comparison Results'), findsNothing);
@@ -130,6 +147,46 @@ void main() {
     expect(find.text('Signature B'), findsOneWidget);
     expect(find.text('Drawn'), findsOneWidget);
     expect(find.text('Uploaded'), findsOneWidget);
+  });
+
+  testWidgets('Difference section: map note, legend and original tabs',
+      (WidgetTester tester) async {
+    fillSession();
+    await pumpToDashboard(tester);
+
+    await tester.tap(find.text('Start Comparison'));
+    await tester.pumpAndSettle();
+    await compareAndWaitForResults(tester);
+
+    // Bring the difference card into view; the map is the default view with
+    // its disclaimer and legend.
+    await scrollTo(tester, find.text('Comparison map'));
+    expect(find.text('Comparison map'), findsOneWidget);
+    expect(find.textContaining('generated comparison map'), findsOneWidget);
+    expect(find.text('Only in signature A'), findsOneWidget);
+    expect(find.text('Only in signature B'), findsOneWidget);
+    expect(find.text('In both signatures'), findsOneWidget);
+    expect(find.text('Signature A · Drawn'), findsNothing);
+
+    // Switching to an original shows that signature's caption and drops the
+    // map-only note and legend.
+    await tester.tap(find.text('Signature A'));
+    await tester.pumpAndSettle();
+    expect(find.text('Signature A · Drawn'), findsOneWidget);
+    expect(find.textContaining('generated comparison map'), findsNothing);
+    expect(find.text('Only in signature A'), findsNothing);
+
+    await tester.tap(find.text('Signature B'));
+    await tester.pumpAndSettle();
+    expect(find.text('Signature B · Uploaded'), findsOneWidget);
+    expect(find.text('Signature A · Drawn'), findsNothing);
+
+    // Back to the map restores the note and legend.
+    await tester.tap(find.text('Comparison map'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('generated comparison map'), findsOneWidget);
+    expect(find.text('Only in signature A'), findsOneWidget);
+    expect(find.text('Signature B · Uploaded'), findsNothing);
   });
 
   testWidgets('Replace sheet offers all three input methods for both slots',

@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
 import '../models/captured_signature.dart';
@@ -248,11 +250,24 @@ class _DifferenceOverlayState extends State<_DifferenceOverlay> {
 
   @override
   Widget build(BuildContext context) {
+    final bool showingMap = _view == _DifferenceView.map;
+
     return SurfaceCard(
       padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              _viewTab(_DifferenceView.map, 'Comparison map'),
+              _viewTab(_DifferenceView.originalA, 'Signature A'),
+              _viewTab(_DifferenceView.originalB, 'Signature B'),
+            ],
+          ),
+          const SizedBox(height: 10),
           Container(
             height: 132,
             decoration: BoxDecoration(
@@ -265,7 +280,7 @@ class _DifferenceOverlayState extends State<_DifferenceOverlay> {
               padding: const EdgeInsets.all(10),
               child: Center(
                 child: Image.memory(
-                  result.differencePng,
+                  _shownBytes,
                   fit: BoxFit.contain,
                   errorBuilder: (_, _, _) => const Icon(
                     Icons.broken_image_outlined,
@@ -276,19 +291,41 @@ class _DifferenceOverlayState extends State<_DifferenceOverlay> {
               ),
             ),
           ),
-          const SizedBox(height: 10),
-          _legendRow(
-            const Color(ComparisonResult.overlayAOnlyColor),
-            'Only in signature A',
-          ),
-          _legendRow(
-            const Color(ComparisonResult.overlayBOnlyColor),
-            'Only in signature B',
-          ),
-          _legendRow(
-            const Color(ComparisonResult.overlayBothColor),
-            'In both signatures',
-          ),
+          if (_caption.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text(
+              _caption,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.secondaryText,
+              ),
+            ),
+          ],
+          if (showingMap) ...[
+            const SizedBox(height: 8),
+            Text(
+              _mapNote,
+              style: const TextStyle(
+                fontSize: 11.5,
+                height: 1.4,
+                color: AppColors.secondaryText,
+              ),
+            ),
+            _legendRow(
+              const Color(ComparisonResult.overlayAOnlyColor),
+              'Only in signature A',
+            ),
+            _legendRow(
+              const Color(ComparisonResult.overlayBOnlyColor),
+              'Only in signature B',
+            ),
+            _legendRow(
+              const Color(ComparisonResult.overlayBothColor),
+              'In both signatures',
+            ),
+          ],
         ],
       ),
     );
